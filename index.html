@@ -1,37 +1,162 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Duet · Portrait preferences</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#f7f5ef;color:#222e28;font:16px system-ui}main{max-width:780px;margin:auto;padding:24px 5vw}header,.row{display:flex;align-items:center;justify-content:space-between;gap:12px}header{border-bottom:1px solid #d5dad1;padding-bottom:18px}strong{font:italic 34px Georgia}h1{font:normal clamp(34px,6vw,60px)/1.07 Georgia;letter-spacing:-.04em;margin:40px 0 24px}form{max-width:450px;margin:auto}button,select,input{font:inherit;border:1px solid #c8cfc6;background:#fffefa;color:inherit;padding:14px;border-radius:14px;width:100%;cursor:pointer}select,input{margin:8px 0 22px}label{flex:1}button:hover{border-color:#356954}.primary{background:#214f40;color:white}small,p{color:#57655c}#pair{touch-action:pan-y;margin:24px 0}#pair button{padding:0;overflow:hidden;font-weight:bold;flex:1;min-width:0}img{width:100%;display:block;aspect-ratio:auto;object-fit:contain}span{display:block;padding:12px}progress{width:100%;accent-color:#286149}#gallery img{min-width:0;border-radius:16px}#gallery img:only-child{max-width:380px;margin:auto}#msg{color:#a63d22}button:disabled{opacity:.5}footer{margin-top:32px;text-align:center}#erase{margin-top:20px;background:none;border:none;text-decoration:underline}
-#pair>div{flex:1;min-width:0}#pair .love{color:#982945;background:#fff0f2;border-color:#efc9d1;padding:12px;margin-top:8px}
-#past{display:flex;gap:12px;overflow:auto}#past a{flex:0 0 110px;color:inherit;text-decoration:none;text-align:center}#past img{border-radius:12px}
-#gallery button{min-width:0;flex:1;padding:6px;max-width:230px}#gallery span{padding:10px 0}
-#feedback{color:#982945;font-weight:600}
-</style>
-<main><header><strong>Duet</strong><small>AI portraits · Adults only</small></header>
-<form id="setup"><h1>Who catches<br>your eye?</h1>
-<label>Show me<select name="gender"><option value="both">Everyone</option><option value="women">Women</option><option value="men">Men</option></select></label>
-<div class="row"><label>Age from<input name="low" type="number" min="25" max="80" required value="25"></label><label>To<input name="high" type="number" min="25" max="80" required value="80"></label></div>
-<label>Portrait quality<select name="quality"><option value="photo">Photo · Realistic Vision · 22 steps</option><option value="fast">Fast · SD-Turbo · 4 steps</option></select></label>
-<button class="primary">Start comparing →</button><p>Photo downloads several GB on first use. Age is approximate. Your choices stay on this server.</p></form>
-<section hidden id="game"><h1 id="heading"></h1><p id="count"></p><progress id="bar"></progress>
-<p id="feedback" role="status"></p><p id="background"></p><div id="compare"><div class="row" id="pair"></div><div class="row"><button onclick="vote('tie')">Equal</button><button id="neither" onclick="vote('neither')">Neither</button></div>
-<p>Tap or swipe to choose. Love selects that portrait with 4× the usual weight.</p></div>
+:root{--ink:#191920;--muted:#656571;--paper:#f7f7f4;--blue:#343ce4;--line:#dededc;--pink:#ae2456}
+*{box-sizing:border-box}
+[hidden],:is(p,div):empty:not(.mark){display:none!important}
+body{margin:0;color:var(--ink);background:var(--paper);font:16px/1.5 system-ui,sans-serif;letter-spacing:-.02em}
+button,input{font:inherit;color:inherit;accent-color:var(--blue)}
+button,.option{cursor:pointer;transition:background .18s,transform .18s,border-color .18s,color .18s}
+button{border:1px solid var(--line);border-radius:16px;background:white;min-height:48px;padding:12px 19px;font-weight:600;letter-spacing:-.02em}
+button:active{transform:scale(.975)}
+button:disabled{opacity:.55;cursor:default}
+:focus-visible,label:has(input:focus-visible){outline:3px solid #8192ff;outline-offset:4px}
+main{width:min(1180px,91%);margin:auto;padding-bottom:40px}
+header,.row,.spread,.brand{display:flex;align-items:center;gap:14px}
+header,.spread{justify-content:space-between}
+header{height:88px;border-bottom:1px solid var(--line)}
+.brand{font-size:30px;font-weight:720;letter-spacing:-.075em;gap:10px}
+.mark{width:37px;height:29px;position:relative;display:inline-block}
+.mark:before,.mark:after{content:'';position:absolute;inset:1px 14px 1px 1px;border-radius:50%;background:var(--blue);transform:rotate(31deg)}
+.mark:after{inset:1px 1px 1px 14px;background:#a0a9ff;mix-blend-mode:multiply}
+small,p,.meta{color:var(--muted);font-size:14px}
+h1,h2,p{margin:0}
+h1{font-size:clamp(34px,4vw,54px);line-height:1.04;font-weight:540;letter-spacing:-.06em;text-wrap:balance}
+h2{font-size:22px;letter-spacing:-.04em;font-weight:590}
+#setup{display:grid;grid-template-columns:1.1fr 1fr;gap:6%;align-items:center;padding:clamp(32px,6vh,90px) 2%}
+.intro{position:relative;min-width:0}
+.intro h1{font-size:clamp(62px,7vw,100px);line-height:.98;letter-spacing:-.078em}
+em{font-family:Georgia,serif;font-weight:400;color:var(--blue);letter-spacing:-.075em}
+.intro p{font-size:18px;max-width:365px;margin:22px 0 0;line-height:1.5}
+canvas{display:block;width:100%;aspect-ratio:2/1;margin:24px 0 0 -4%}
+.panel,dialog{border:1px solid #e7e7e4;background:white;border-radius:30px;padding:clamp(22px,3vw,42px);box-shadow:0 12px 48px #23234708,0 2px 6px #23234704}
+fieldset{padding:0;margin:0 0 28px;border:none;min-width:0}
+legend,.field{display:block;font-weight:600;margin-bottom:12px;padding:0}
+.options{display:flex;gap:6px;padding:5px;border-radius:17px;background:#f1f1f5}
+.option{position:relative;text-align:center;flex:1;padding:11px 3px;border-radius:13px;font-size:15px;font-weight:550;color:var(--muted);border:1px solid transparent}
+.option input{position:absolute;opacity:0;width:1px;height:1px}
+.option:has(:checked){background:white;box-shadow:0 2px 5px #25253916;color:var(--blue)}
+.ages{display:flex;gap:12px;align-items:center;margin-bottom:28px}
+.ages label{display:flex;align-items:center;justify-content:space-between;flex:1;border:1px solid var(--line);border-radius:14px;padding:12px 14px;color:var(--muted);font-size:14px}
+.ages input{color:var(--ink);font-weight:600;font-size:17px;border:none;width:3.3em;background:transparent}
+.quality{display:flex;gap:10px}
+.quality .option{text-align:left;padding:14px;border:1px solid var(--line);color:var(--ink)}
+.quality .option:has(:checked){background:#f2f3ff;border-color:var(--blue);box-shadow:inset 0 0 0 1px var(--blue);color:var(--blue)}
+.quality small{display:block;font-size:12px;font-weight:450;margin-top:3px}
+.quality .option:has(:checked):after{content:'✓';position:absolute;right:12px;top:12px}
+.primary{display:flex;align-items:center;justify-content:space-between;background:var(--blue);color:white;width:100%;min-height:58px;border:0;padding:14px 22px}
+.primary b{font-size:23px;font-weight:400;line-height:1}
+.note{margin-top:13px;font-size:13px;text-align:center}
+#game,#work{max-width:840px;margin:34px auto;text-align:center}
+#game h1{margin:20px auto}
+#count,#stage{font-size:14px;font-variant-numeric:tabular-nums}
+progress{width:100%;height:6px;border:0;border-radius:6px;overflow:hidden;background:#e6e6f0;accent-color:var(--blue)}
+progress::-webkit-progress-bar{background:#e6e6f0}
+progress::-webkit-progress-value{background:var(--blue);transition:width .3s}
+progress::-moz-progress-bar{background:var(--blue)}
+#pair{align-items:flex-start;touch-action:pan-y;max-width:min(100%,calc(86svh + 30px));margin:20px auto 16px}
+#pair>div{flex:1;min-width:0}
+img{display:block;width:100%;height:auto;object-fit:contain}
+.pick{display:block;position:relative;width:100%;padding:0;border:0;overflow:hidden;border-radius:24px;background:#e6e6ed}
+.pick img{aspect-ratio:4/5;object-fit:contain;background:#e8e8ed}
+.pick span{position:absolute;bottom:14px;left:14px;background:#191923c9;color:white;font-size:14px;padding:7px 14px;border-radius:30px}
+.love{width:100%;margin-top:10px;background:#fff2f5;color:var(--pink);border-color:#f6d5e0}
+.love b{margin-right:6px;font-size:18px}
+.secondary{justify-content:center;gap:10px}
+.secondary button{min-width:110px;border-radius:30px}
+#toggle,#erase,#help{background:none;border:none;color:var(--blue);font-size:14px;padding:10px}
+#erase{display:block;margin:10px auto;color:var(--muted);font-weight:450}
+#feedback{color:var(--pink);font-weight:600}
+#background{font-size:13px;margin:6px 0}
+#gallery{justify-content:center;align-items:flex-start;margin:22px auto}
+#gallery button{padding:6px;flex:1;min-width:0;max-width:320px;border-radius:22px}
+#gallery img{border-radius:17px}
+#gallery span{display:block;color:var(--blue);padding:12px 2px}
+#history{text-align:left;border-top:1px solid var(--line);margin-top:38px;padding-top:24px}
+#past{display:flex;gap:14px;overflow:auto;padding:16px 3px}
+#past a{flex:0 0 116px;text-decoration:none;color:var(--muted);font-size:13px}
+#past img{border-radius:14px;margin-bottom:6px}
+#work{max-width:510px;margin-top:12vh}
+#work .mark{transform:scale(1.7);margin-bottom:26px;animation:pulse 2s infinite alternate}
+@keyframes pulse{to{transform:scale(2) rotate(25deg)}}
+#stage{margin:22px 0 4px}
+#msg{color:#a12739;text-align:center}
+dialog{max-width:min(420px,92vw);color:var(--ink)}
+dialog::backdrop{background:#17163070;backdrop-filter:blur(5px)}
+dialog p{margin:16px 0}
+@media(hover:hover){button:hover:not(:disabled),.option:hover{border-color:var(--blue);transform:translateY(-2px)}.pick:hover{box-shadow:0 0 0 3px var(--blue)}.love:hover:not(:disabled){background:#fddae6;border-color:var(--pink)}.primary:hover{background:#262cbf}}
+@media(max-width:760px){
+header{height:68px}.brand{font-size:26px}header small{display:none}
+#setup{grid-template-columns:1fr;padding:32px 0;gap:24px;max-width:500px;margin:auto}
+.intro h1{font-size:clamp(44px,11vw,60px)}.intro p{font-size:15px;margin-top:14px;max-width:90%}
+canvas{position:absolute;right:-1%;top:0;width:35%;height:88px;margin:0}
+.panel{padding:20px;border-radius:22px}fieldset,.ages{margin-bottom:22px}
+.ages label{padding:11px}.quality .option{padding:12px 9px}.quality small{font-size:11px}
+#game{margin:24px auto}.row{gap:9px}.pick{border-radius:16px}.pick span{bottom:8px;left:8px;font-size:12px;padding:5px 10px}
+#gallery{flex-wrap:wrap}#gallery button{flex:1 1 43%;max-width:48%}
+#gallery button:first-child{flex-basis:100%;max-width:76%}
+#pair{margin-top:16px}.love{padding:10px 4px}#past a{flex-basis:92px}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style></head>
+<body><main>
+<header><div class="brand"><i class="mark"></i>Duet</div><div class="row"><small>AI portraits · Adults only</small><button id="help" onclick="document.querySelector('dialog').showModal()">How it works</button></div></header>
+<dialog aria-labelledby="guide"><h2 id="guide">How Duet works</h2>
+<p>Choose between AI portraits by tapping, swiping, or using the left and right arrow keys. Love gives your choice four times the usual weight.</p>
+<p>Select Refine on a top pick to compare it with 12 challengers. Your favourite stays on the left until you choose the challenger. Equal keeps your favourite.</p>
+<p>Age is approximate. Images and choices stay on this server. Deleting your session also removes its saved favourites.</p>
+<form method="dialog"><button class="primary">Got it <b>✓</b></button></form></dialog>
+<form id="setup">
+<div class="intro"><h1>Discover<br><em>your type.</em></h1><p>Choose between two portraits at a time. Duet learns what catches your eye.</p>
+<canvas id="art" width="1160" height="580" aria-hidden="true"></canvas></div>
+<div class="panel">
+<fieldset><legend>Show me</legend><div class="options">
+<label class="option"><input type="radio" name="gender" value="both" checked>Everyone</label>
+<label class="option"><input type="radio" name="gender" value="women">Women</label>
+<label class="option"><input type="radio" name="gender" value="men">Men</label>
+</div></fieldset>
+<div class="field">Age range</div>
+<div class="ages"><label>From <input name="low" type="number" min="25" max="80" required value="25"></label>–<label>To <input name="high" type="number" min="25" max="80" required value="80"></label></div>
+<fieldset><legend>Portrait quality</legend><div class="quality">
+<label class="option"><input type="radio" name="quality" value="photo" checked>Photo<small>More detail</small></label>
+<label class="option"><input type="radio" name="quality" value="fast">Fast<small>Less waiting</small></label>
+</div></fieldset>
+<button class="primary" id="begin">Start comparing <b>→</b></button>
+<p class="note" id="download">Photo downloads several GB on first use.</p></div></form>
+<section hidden id="game">
+<div id="count"></div><progress id="bar" aria-label="Comparisons completed"></progress>
+<h1 id="heading"></h1><p id="feedback" role="status"></p><p id="background"></p>
+<div id="compare"><div class="row" id="pair"></div><div class="row secondary"><button onclick="vote('tie')">Equal</button><button id="neither" onclick="vote('neither')">Neither</button></div>
+<p class="note">Tap or swipe to choose. Love counts as four votes.</p></div>
 <button id="toggle" onclick="results=!results;render()"></button><p id="hint"></p><div class="row" id="gallery"></div>
 <section id="history" hidden><h2>Previous favourites</h2><div id="past"></div></section></section>
-<section hidden id="work" aria-live="polite"><h1>Preparing portraits</h1>
-
+<section hidden id="work" class="panel" aria-live="polite"><i class="mark"></i><h1 id="loading">Preparing portraits</h1>
 <p id="stage"></p><progress id="generation" aria-label="Portraits generated"></progress>
-<p>You can refresh this page without losing progress.</p></section>
+<p class="note">Comparisons open automatically as portraits become ready.</p></section>
 <p id="msg" role="alert"></p><button id="erase" hidden>Delete session & start over</button></main>
 <script>
+const art=document.getElementById('art').getContext('2d')
+art.globalCompositeOperation='multiply'
+for(let side of [-1,1]){
+ for(let i=0;i<88;i++){
+  const t=i/87
+  art.beginPath()
+  art.ellipse(580+side*(192+65*Math.sin(t*3.14)),290+side*(t-.5)*56,211+59*t,90+65*Math.cos(t*2.9),side*(t*1.65-.85),0,Math.PI*2)
+  art.strokeStyle=side<0?'rgba(54,58,242,.6)':'rgba(148,119,255,.62)'
+  art.lineWidth=2.2
+  art.stroke()
+ }
+}
 const $=id=>document.getElementById(id)
 let state,busy=false,results=false,start
 let timer
 function progress(){
  const bar=$('generation')
- const needed=state.champion?state.round+1:(state.round||0)*2+2
- $('stage').textContent=state.stage+' · '+state.done+' of '+needed+' needed to continue'
- bar.max=needed
+ $('loading').textContent=state.target===12?'Refining your pick':state.round?'Next pair coming up':'Creating your portraits'
+ $('stage').textContent=state.stage+' · '+state.done+' / '+state.target+' ready'
+ bar.max=state.target
  if(state.stage==='Loading models')bar.removeAttribute('value')
  else bar.value=state.done
  $('work').hidden=false
@@ -39,7 +164,7 @@ function progress(){
 }
 async function send(data,poll=false){
  if(busy&&!poll)return
- if(!poll)busy=true
+ if(!poll){busy=true;$('begin').disabled=true}
  clearTimeout(timer)
  const before=state
  if(!poll)$('msg').textContent=''
@@ -55,11 +180,11 @@ async function send(data,poll=false){
  if(data.action==='refine'||before?.batch!==res.batch)results=false
  if(res.failed)$('msg').textContent='Generation stopped early. Check the server output.'
  if(res.waiting)progress()
- else if(poll&&!before.waiting&&res.running&&!results)background()
+ else if(poll&&!before.waiting&&res.running)background()
  else render()
- }catch(e){$('msg').textContent=e.message}
+ }catch(e){$('msg').textContent=e.message;if(!state){$('work').hidden=true;$('setup').hidden=false}}
  finally{
-   if(!poll)busy=false
+   if(!poll){busy=false;$('begin').disabled=false}
    if(state?.running&&!busy){
      clearTimeout(timer)
      timer=setTimeout(()=>send({token:state.token},true),850)
@@ -67,9 +192,9 @@ async function send(data,poll=false){
  }
 }
 function background(){
- $('background').textContent=state.running?'Generating in background · '+state.done+' of '+state.target:''
+ $('background').textContent=state.running?'Generating · '+state.done+' of '+state.target:''
 }
-function vote(action){if(state&&!results&&state.pair.length)send({token:state.token,round:state.round,batch:state.batch,action})}
+function vote(action){if(state&&!results&&!state.waiting&&state.pair.length&&!document.querySelector('dialog').open)send({token:state.token,round:state.round,batch:state.batch,action})}
 function render(){
  $('work').hidden=true
  background()
@@ -89,16 +214,21 @@ function render(){
  $('toggle').textContent=show?'Keep comparing':'View top picks'
  $('pair').innerHTML=state.pair.map((k,i)=>{
    const side=i?'right':'left'
-   const label=duel?(i?'Challenger':'Favourite'):(i?'Right →':'← Left')
-   return `<div><button onclick="vote('${side}')"><img draggable="false" alt="" src="/image/${state.batch}/${k}"><span>${label}</span></button>
-   <button class="love" aria-label="Love ${side} portrait, four times weight" onclick="vote('love_${side}')">♥ Love</button></div>`
+   const label=duel?(i?'Challenger':'Favourite'):(i?'Choose →':'← Choose')
+   return `<div><button class="pick" onclick="vote('${side}')"><img draggable="false" alt="${side} portrait" src="/image/${state.batch}/${k}"><span>${label}</span></button>
+   <button class="love" aria-label="Love ${side} portrait, four times weight" onclick="vote('love_${side}')"><b>♥</b> Love</button></div>`
  }).join('')
- $('gallery').innerHTML=show?(state.best.map(k=>`<button ${state.running?"disabled":""} onclick="send({token:state.token,action:'refine',key:'${k}'})"><img alt="Preferred portrait" src="/image/${state.batch}/${k}"><span>${k===state.champion?'★ Favourite · ':''}${state.running?"After batch":"Refine"}</span></button>`).join('')||'<p>No clear preference yet.</p>'):''
+ $('gallery').innerHTML=show?(state.best.map(k=>`<button ${state.running?"disabled":""} onclick="send({token:state.token,action:'refine',key:'${k}'})"><img alt="Preferred portrait" src="/image/${state.batch}/${k}"><span>${k===state.champion?'★ Favourite · ':''}${state.running?"Generating…":"Refine →"}</span></button>`).join('')||'<p>No clear preference yet.</p>'):''
+}
+$('setup').oninput=()=>{
+ const fields=$('setup').elements
+ fields.high.setCustomValidity(+fields.low.value>+fields.high.value?'Choose an end age at least as high as the start age.':'')
+ $('download').textContent=fields.quality.value==='photo'?'Photo downloads several GB on first use.':'Fast uses SD-Turbo. First use downloads model files.'
 }
 $('setup').onsubmit=e=>{e.preventDefault();send(Object.fromEntries(new FormData(e.target)))}
-$('pair').ontouchstart=e=>start=e.touches[0].clientX
-$('pair').ontouchend=e=>{const dx=e.changedTouches[0].clientX-start;if(Math.abs(dx)>50){e.preventDefault();vote(dx>0?'right':'left')}}
+$('pair').ontouchstart=e=>start=e.touches[0]
+$('pair').ontouchend=e=>{if(!start)return;const end=e.changedTouches[0],dx=end.clientX-start.clientX,dy=end.clientY-start.clientY;start=null;if(Math.abs(dx)>50&&Math.abs(dx)>Math.abs(dy)*1.3){e.preventDefault();vote(dx>0?'right':'left')}}
 document.onkeydown=e=>{if(['ArrowLeft','ArrowRight'].includes(e.key))vote(e.key==='ArrowLeft'?'left':'right')}
 $('erase').onclick=()=>{if(confirm('Delete all portraits and choices in this session?'))send({token:localStorage.getItem('duet'),action:'delete'})}
-if(localStorage.duet){$('erase').hidden=false;send({token:localStorage.duet})}
-</script></html>
+if(localStorage.duet){$('setup').hidden=true;$('work').hidden=false;send({token:localStorage.duet})}
+</script></body></html>
