@@ -1,3 +1,4 @@
+from safety import Screen, VERSION
 """Produce local synthetic portraits and visual embeddings."""
 from portraits import available
 from photography import direction, load_pipeline, settings
@@ -52,6 +53,7 @@ def main():
         if not torch.xpu.is_available():
             raise SystemExit('Intel XPU unavailable. Check drivers and PyTorch XPU installation.')
         print(torch.xpu.get_device_name(0))
+    screen=Screen()
     model='openai/clip-vit-base-patch32'
     encoder=CLIPModel.from_pretrained(model,use_safetensors=True).eval()
     processor=CLIPProcessor.from_pretrained(model)
@@ -80,6 +82,7 @@ def main():
             explore=base is not None and i in (4,10)
             options=settings(a.quality,None if explore else base)
             if a.quality=='photo':
+                options['negative_prompt'] += ', bare chest, exposed breasts, cleavage, topless, lingerie, swimwear, shirtless, suggestive pose, low neckline'
                 options['negative_prompt'] += ', woman, female portrait' if g=='men' else ', man, male portrait'
             if base is not None and not explore:
                 options['strength']=max(.33,.61-.055*(a.generation-1))
@@ -89,6 +92,9 @@ def main():
             img=render(prompt,**options,
                      generator=torch.Generator(device='cpu').manual_seed(seed)).images[0]
             print(seed,round(time.perf_counter()-t,3),'seconds',flush=True)
+            if not screen.accepts(img):
+                print('Screened out portrait, retrying',i+1,flush=True)
+                continue
             w,h=img.size
             crop=img.crop((w//6,h//8,5*w//6,h//8+2*w//3))
             pixels=processor(images=[img,crop],return_tensors='pt').pixel_values
@@ -100,7 +106,7 @@ def main():
                 continue
             key=uuid.uuid4().hex
             img.save(root/(key+'.jpg'),quality=94)
-            record=dict(id=key,quality=a.quality,prompt=prompt,age=age,gender=g,seed=seed,features=(vec/vec.norm()).tolist())
+            record=dict(screen=VERSION,id=key,quality=a.quality,prompt=prompt,age=age,gender=g,seed=seed,features=(vec/vec.norm()).tolist())
             tmp=root/(key+'.tmp')
             tmp.write_text(json.dumps(record))
             tmp.replace(root/(key+'.json'))

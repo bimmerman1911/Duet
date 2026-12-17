@@ -177,6 +177,13 @@ async function send(data,poll=false){
  if(poll&&(busy||state!==before))return
  if(r.status===404||data.action==='delete'&&r.ok){localStorage.removeItem('duet');location.reload();return}
  if(!r.ok)throw Error(res.detail)
+ if(res.legacy){
+   state=res
+   $('game').hidden=$('setup').hidden=$('work').hidden=true
+   $('erase').hidden=false
+   $('msg').textContent='Older portraits were not screened. Delete this session to start with screened portraits.'
+   return
+ }
  if(!poll)$('feedback').textContent=data.action?.startsWith('love_')?'♥ Love saved · 4× weight':''
  state=res
  localStorage.setItem('duet',res.token)
@@ -198,7 +205,7 @@ async function send(data,poll=false){
 function background(){
  $('background').textContent=state.running?'Generating · '+state.done+' of '+state.target:''
 }
-function vote(action){if(state&&!results&&!state.waiting&&state.pair.length&&!document.querySelector('dialog').open)send({token:state.token,round:state.round,batch:state.batch,action})}
+function vote(action){if(state&&!state.legacy&&!results&&!state.waiting&&state.pair.length&&!document.querySelector('dialog').open)send({token:state.token,round:state.round,batch:state.batch,action})}
 function render(){
  $('work').hidden=true
  background()

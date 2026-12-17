@@ -1,3 +1,4 @@
+import hashlib
 import json
 import secrets
 import shutil
@@ -9,6 +10,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 
 import refine
+from safety import VERSION
 from engine import rank, weighted
 from portraits import available
 
@@ -16,6 +18,7 @@ app=FastAPI()
 root=refine.ROOT
 root.mkdir(parents=True,exist_ok=True)
 db=sqlite3.connect('data/local.sqlite',check_same_thread=False)
+db.execute('PRAGMA secure_delete=ON')
 db.execute('CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, body TEXT)')
 rng=np.random.default_rng()
 
@@ -24,8 +27,26 @@ def save(token,s):
         db.execute('INSERT OR REPLACE INTO sessions VALUES (?,?)',(token,json.dumps(s)))
 
 def clear(batch):
-    if batch and (root/batch).is_dir():
+    if batch and len(batch)==32 and batch.isalnum() and (root/batch).is_dir():
         shutil.rmtree(root/batch)
+
+def remove_session_files(token,s):
+    # Recover directories left by a crash between promotion and cleanup.
+    owner=hashlib.sha256(token.encode()).hexdigest()
+    for marker in root.glob('*/.owner'):
+        if marker.is_file() and marker.read_text()==owner:
+            clear(marker.parent.name)
+    for field in ('batch','pending','archive'):
+        clear(s.get(field))
+    if 'batch' not in s:
+        # Early releases shared a flat library. Respect other session references.
+        keys=set(s.get('ids',[]))
+        for (body,) in db.execute('SELECT body FROM sessions WHERE token<>?',(token,)):
+            keys.difference_update(json.loads(body).get('ids',[]))
+        for key in keys:
+            if len(key)==32 and key.isalnum():
+                for ext in ('.jpg','.json','.ok','.skip','.tmp'):
+                    (root.parent/(key+ext)).unlink(missing_ok=True)
 
 def catalog(batch):
     return {f.stem:json.loads(f.read_text()) for f in (root/batch).glob('*.json') if available(f)}
@@ -71,6 +92,7 @@ def promote(token,s):
     winner=s.pop('selected')
     archive=s.setdefault('archive',secrets.token_hex(16))
     (root/archive).mkdir(exist_ok=True)
+    (root/archive/'.owner').write_text(hashlib.sha256(token.encode()).hexdigest())
     for ext in ('.jpg','.json'):
         name=winner+ext
         shutil.copyfile(root/old/name,root/archive/name)
@@ -109,7 +131,7 @@ async def play(d:dict):
         if quality not in ('photo','fast'):
             raise HTTPException(400,'Unknown quality setting.')
         token=secrets.token_urlsafe(24)
-        s=dict(quality=quality,batch=secrets.token_hex(16),low=low,high=high,gender=d['gender'],
+        s=dict(screen=VERSION,quality=quality,batch=secrets.token_hex(16),low=low,high=high,gender=d['gender'],
                ids=[],pair=[],history=[],total=30)
         refine.start(token,s['batch'],s)
         save(token,s)
@@ -118,9 +140,8 @@ async def play(d:dict):
         if not row:
             raise HTTPException(404,'Session removed')
         s=json.loads(row[0])
-        if 'batch' not in s:
-            # Old versions used a shared library. Leave those files untouched.
-            raise HTTPException(404,'New session required')
+        if s.get('screen')!=VERSION and action!='delete':
+            return dict(token=token,legacy=True,running=False,pair=[])
     job=refine.jobs.get(token,{})
     running=job.get('running',False)
     if job.get('stopping') and action!='delete':
@@ -128,9 +149,7 @@ async def play(d:dict):
     if action=='delete':
         if running:
             await refine.stop(job)
-        clear(s['batch'])
-        clear(s.get('pending'))
-        clear(s.get('archive'))
+        remove_session_files(token,s)
         with db:
             db.execute('DELETE FROM sessions WHERE token=?',(token,))
         refine.jobs.pop(token,None)

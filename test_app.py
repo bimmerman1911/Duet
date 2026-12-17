@@ -20,12 +20,24 @@ print('GENERATING')
 for i in range(int(arg('--count'))):
     f=root/(uuid.uuid4().hex+'.json')
     f.with_suffix('.jpg').touch()
-    f.write_text(json.dumps(dict(features=[i/30,1])))
+    f.write_text(json.dumps(dict(screen='clothed-v1',features=[i/30,1])))
     if i==1:
         while Path('pause').exists(): time.sleep(.02)
 """
 
 class Test(unittest.TestCase):
+    def test_content_gate(self):
+        from safety import passes
+        from portraits import available
+        self.assertTrue(passes([.01,.02]))
+        for scores in ([.05,0],[0,.8],[float('nan'),0],[]):
+            self.assertFalse(passes(scores))
+        with tempfile.TemporaryDirectory() as tmp:
+            key=Path(tmp)/('a'*32)
+            key.with_suffix('.jpg').touch()
+            key.with_suffix('.json').write_text('{}')
+            self.assertFalse(available(key))
+
     def test_screening(self):
         from generate import matches
         from photography import direction
@@ -69,6 +81,23 @@ class Test(unittest.TestCase):
                         r=c.post('/play',json=d)
                         self.assertEqual(r.status_code,200,r.text)
                         return r.json()
+                    import json
+                    legacy='b'*32
+                    folder=app.root/legacy
+                    folder.mkdir()
+                    (folder/'partial.tmp').touch()
+                    (folder/(legacy+'.jpg')).touch()
+                    (folder/(legacy+'.json')).write_text('{}')
+                    app.save('old',dict(batch=legacy))
+                    self.assertTrue(post(token='old')['legacy'])
+                    self.assertEqual(c.get('/image/'+legacy+'/'+legacy).status_code,404)
+                    post(token='old',action='delete')
+                    self.assertFalse(folder.exists())
+                    app.save('flat',dict(ids=[legacy]))
+                    flat=Path('data')/(legacy+'.jpg')
+                    flat.touch()
+                    post(token='flat',action='delete')
+                    self.assertFalse(flat.exists())
                     opts=dict(low=32,high=42,gender='women')
                     for gender in ('men','both','women'):
                         session=post(**dict(opts,gender=gender))

@@ -10,7 +10,7 @@ OPTIONS = [
     'loose curls|short textured hair|windswept waves|straight hair|tight curls|braids|swept-back hair',
     'warm smile|thoughtful gaze|mid laugh|subtle grin|relaxed expression|curious glance|quiet confidence',
     'cafe window light|sunlit courtyard|overcast beach|shaded garden|warm bookstore|city street at dusk|bright kitchen|autumn park',
-    'denim jacket|linen shirt|wool sweater|navy blazer|dark turtleneck|green jacket',
+    'buttoned denim shirt|high collar linen shirt|crewneck sweater|zipped jacket|dark turtleneck|high neck pullover',
     'eye contact|slight head tilt|gentle three-quarter angle|looking just past camera'
 ]
 
@@ -26,8 +26,8 @@ def direction(seed, index, gender, age):
     if gender=='men':
         hair+=random.Random(seed+index).choice([', trimmed beard',', stubble',', clean shaven',''])
     return (f'Portrait of one adult {subject}, {age} year old adult {subject}, candid color photo, '
-            f'head and shoulders, {shape}, {skin}, {eyes}, {nose}, {color} {hair}, '
-            f'{mood}, {pose}, {clothes}, {scene}, sharp eyes, natural skin texture, blurred background')
+            f'tight face close-up, fully clothed in a {clothes}, {shape}, {skin}, {eyes}, {nose}, {color} {hair}, '
+            f'{mood}, {pose}, {scene}, sharp eyes, natural skin texture, blurred background')
 
 def load_pipeline(quality, device):
     import torch
