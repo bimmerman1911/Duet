@@ -7,10 +7,11 @@ OPTIONS = [
     'almond eyes|deep-set eyes|wide-set eyes|hooded eyelids|round eyes|arched brows|thick eyebrows',
     'wide nose|aquiline nose|rounded nose|straight nose|prominent nose|small nose',
     'dark brown|auburn|black|sandy blond|chestnut|copper',
-    'loose curls|short textured hair|windswept waves|straight hair|tight curls|braids|swept-back hair',
-    'warm smile|thoughtful gaze|mid laugh|subtle grin|relaxed expression|curious glance|quiet confidence',
+    'loose curls|short textured hair|messy waves|straight hair|tight curls|braids|swept-back hair',
+    'warm smile|thoughtful gaze|mid laugh|subtle grin|relaxed expression|curious glance|half smile',
     'cafe window light|sunlit courtyard|overcast beach|shaded garden|warm bookstore|city street at dusk|bright kitchen|autumn park',
     'buttoned denim shirt|high collar linen shirt|crewneck sweater|zipped jacket|dark turtleneck|high neck pullover',
+    'faint smile lines|flyaway hairs|natural eyebrows|light freckles|subtle facial asymmetry|visible pores|faint under-eye shadows|everyday glasses',
     'eye contact|slight head tilt|gentle three-quarter angle|looking just past camera'
 ]
 
@@ -21,13 +22,14 @@ def direction(seed, index, gender, age):
         cycle,pos=divmod(index,len(values))
         random.Random(f'{seed}-{j}-{cycle}').shuffle(values)
         parts.append(values[pos])
-    shape,skin,eyes,nose,color,hair,mood,scene,clothes,pose=parts
+    shape,skin,eyes,nose,color,hair,mood,scene,clothes,detail,pose=parts
     subject='woman' if gender=='women' else 'man'
     if gender=='men':
         hair+=random.Random(seed+index).choice([', trimmed beard',', stubble',', clean shaven',''])
-    return (f'Portrait of one adult {subject}, {age} year old adult {subject}, candid color photo, '
-            f'tight face close-up, fully clothed in a {clothes}, {shape}, {skin}, {eyes}, {nose}, {color} {hair}, '
-            f'{mood}, {pose}, {scene}, sharp eyes, natural skin texture, blurred background')
+    return (f'Unretouched candid snapshot of one {age} year old adult {subject}, '
+            f'bare face without makeup, natural skin texture, {detail}, '
+            f'tight face close-up, fully clothed in a {clothes}, {mood}, {scene}, '
+            f'{shape}, {skin}, {eyes}, {nose}, {color} {hair}, {pose}')
 
 def load_pipeline(quality, device):
     import torch
@@ -55,7 +57,10 @@ def settings(quality,base):
         args=dict(num_inference_steps=4,guidance_scale=0.0)
     else:
         args=dict(num_inference_steps=22,guidance_scale=5.5,
-                  negative_prompt='illustration, cartoon, CGI, doll, plastic skin, airbrushed, beauty filter, monochrome, blurry, deformed eyes, group, watermark, child, teenager, nudity')
+                  negative_prompt=('makeup, lipstick, eyeliner, mascara, false lashes, '
+                                   'fashion model, glamour photography, studio lighting, '
+                                   'airbrushed, beauty filter, plastic skin, CGI, cartoon, '
+                                   'blurry, group, watermark, child, teenager, nudity'))
     if base is not None:
         args.update(image=base,strength=.55)
     else:

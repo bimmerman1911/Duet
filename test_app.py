@@ -76,6 +76,14 @@ class Test(unittest.TestCase):
         from photography import direction,settings
         prompts=[direction(42,i,'women',35) for i in range(30)]
         self.assertEqual(len(set(prompts)),30)
+        for gender in ('men','women'):
+            text=direction(42,0,gender,35)
+            self.assertIn('without makeup',text)
+            self.assertIn('fully clothed',text)
+        for base in (None,object()):
+            negative=settings('photo',base)['negative_prompt']
+            self.assertIn('eyeliner',negative)
+            self.assertIn('fashion model',negative)
         self.assertEqual(prompts[0],direction(42,0,'women',35))
         self.assertTrue(all('35 year old adult woman' in x for x in prompts))
         self.assertEqual(settings('photo',None)['height'],640)
