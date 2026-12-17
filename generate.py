@@ -5,6 +5,21 @@ import os
 import argparse, json, time, uuid
 from pathlib import Path
 
+def matches(gender, men_score, women_score):
+    # Relative CLIP similarity, not a calibrated probability.
+    margin = men_score - women_score if gender == 'men' else women_score - men_score
+    return margin >= 0.01
+
+def text_vectors(processor, encoder):
+    templates = ['a photo of an adult {}', 'a close-up portrait of a {}',
+                 'a headshot of one {}']
+    labels = [t.format(subject) for subject in ('man','woman') for t in templates]
+    inputs = processor(text=labels, padding=True, return_tensors='pt')
+    vectors = encoder.text_projection(encoder.text_model(**inputs).pooler_output)
+    vectors = vectors / vectors.norm(dim=-1, keepdim=True)
+    means = vectors.reshape(2,len(templates),-1).mean(dim=1)
+    return means / means.norm(dim=-1, keepdim=True)
+
 def main():
     p=argparse.ArgumentParser()
     p.add_argument('--device',choices=['cpu','xpu'],default='xpu')
@@ -50,15 +65,22 @@ def main():
     root.mkdir(exist_ok=True)
     print('GENERATING',flush=True)
     with torch.inference_mode():
-        for i in range(a.count):
-            seed=a.seed+i
+        labels=text_vectors(processor,encoder)
+        i=0
+        # Keep the requested slot until it passes. Bound GPU work on bad batches.
+        for attempt in range(a.count*4):
+            if i==a.count:
+                break
+            seed=a.seed+attempt
             rng=random.Random(seed)
             age=rng.randint(a.age,a.max_age or a.age)
             g=['women','men'][i%2] if a.gender=='both' else a.gender
-            prompt=direction(a.seed,i,g,age)
+            prompt=direction(a.seed,attempt,g,age)
             t=time.perf_counter()
             explore=base is not None and i in (4,10)
             options=settings(a.quality,None if explore else base)
+            if a.quality=='photo':
+                options['negative_prompt'] += ', woman, female portrait' if g=='men' else ', man, male portrait'
             if base is not None and not explore:
                 options['strength']=max(.33,.61-.055*(a.generation-1))
                 if a.quality=='fast':
@@ -69,14 +91,22 @@ def main():
             print(seed,round(time.perf_counter()-t,3),'seconds',flush=True)
             w,h=img.size
             crop=img.crop((w//6,h//8,5*w//6,h//8+2*w//3))
-            pixels=processor(images=crop,return_tensors='pt').pixel_values
-            vec=encoder.visual_projection(encoder.vision_model(pixel_values=pixels).pooler_output)[0]
+            pixels=processor(images=[img,crop],return_tensors='pt').pixel_values
+            embeddings=encoder.visual_projection(encoder.vision_model(pixel_values=pixels).pooler_output)
+            full,vec=embeddings/embeddings.norm(dim=-1,keepdim=True)
+            scores=(labels @ ((full+vec)/2)).tolist()
+            if not matches(g,*scores):
+                print('Retrying uncertain portrait',i+1,flush=True)
+                continue
             key=uuid.uuid4().hex
             img.save(root/(key+'.jpg'),quality=94)
             record=dict(id=key,quality=a.quality,prompt=prompt,age=age,gender=g,seed=seed,features=(vec/vec.norm()).tolist())
             tmp=root/(key+'.tmp')
             tmp.write_text(json.dumps(record))
             tmp.replace(root/(key+'.json'))
+            i+=1
             print('READY',key,flush=True)
+        if i<a.count:
+            raise SystemExit(f'Portrait screening limit reached: {i}/{a.count} saved')
 if __name__=='__main__':
     main()

@@ -35,3 +35,6 @@ Additional model sources and terms:
 - https://huggingface.co/SG161222/Realistic_Vision_V6.0_B1_noVAE
 - https://huggingface.co/stabilityai/sd-vae-ft-mse
 - https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5
+
+### Portrait matching
+Both quality modes screen each generated portrait before saving. CLIP compares the full image and central crop against paired text descriptions. Ambiguous or opposite matches trigger another seed for the same requested category, with a total budget of four attempts per requested image on average. This similarity check can misclassify appearances and bias the set of portraits. It does not establish identity or age. Existing sessions retain their previously generated images.

@@ -25,7 +25,7 @@ def direction(seed, index, gender, age):
     subject='woman' if gender=='women' else 'man'
     if gender=='men':
         hair+=random.Random(seed+index).choice([', trimmed beard',', stubble',', clean shaven',''])
-    return (f'Candid color photograph of one {age} year old adult {subject}, '
+    return (f'Portrait of one adult {subject}, {age} year old adult {subject}, candid color photo, '
             f'head and shoulders, {shape}, {skin}, {eyes}, {nose}, {color} {hair}, '
             f'{mood}, {pose}, {clothes}, {scene}, sharp eyes, natural skin texture, blurred background')
 

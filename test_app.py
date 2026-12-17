@@ -26,6 +26,15 @@ for i in range(int(arg('--count'))):
 """
 
 class Test(unittest.TestCase):
+    def test_screening(self):
+        from generate import matches
+        from photography import direction
+        for gender,subject in [('men','man'),('women','woman')]:
+            self.assertIn('adult '+subject+',',direction(42,0,gender,40))
+            self.assertFalse(matches(gender,.241,.240))
+            self.assertEqual(matches(gender,.27,.22),gender=='men')
+            self.assertEqual(matches(gender,.22,.27),gender=='women')
+
     def test_preference(self):
         _,best=rank(np.eye(4),[(0,1,'left'),(2,3,'tie')],np.random.default_rng())
         self.assertEqual(best,[0])
