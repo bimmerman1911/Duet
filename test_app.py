@@ -20,7 +20,7 @@ print('GENERATING')
 for i in range(int(arg('--count'))):
     f=root/(uuid.uuid4().hex+'.json')
     f.with_suffix('.jpg').touch()
-    f.write_text(json.dumps(dict(screen='clothed-v1',features=[i/30,1])))
+    f.write_text(json.dumps(dict(screen='face-v2',features=[i/30,1])))
     if i==1:
         while Path('pause').exists(): time.sleep(.02)
 """
@@ -41,6 +41,15 @@ class Test(unittest.TestCase):
                         [[.99,.01],[1-probability,probability]])
                     self.assertEqual(screen.accepts(image),expected)
 
+    def test_face_only(self):
+        from safety import face_bounds
+        face=[(120,150,260,260)]
+        eyes=[(50,80,40,40),(160,80,40,40)]
+        self.assertEqual(face_bounds((512,640),face,eyes),(87,46,413,410))
+        for boxes,points in [([],eyes),(face*2,eyes),(face,[]),(face,eyes[:1]),
+                             ([(200,100,100,100)],eyes), ([(120,360,260,260)],eyes)]:
+            self.assertIsNone(face_bounds((512,640),boxes,points))
+
     def test_content_gate(self):
         from safety import passes
         from portraits import available
@@ -50,7 +59,7 @@ class Test(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             key=Path(tmp)/('a'*32)
             key.with_suffix('.jpg').touch()
-            key.with_suffix('.json').write_text('{}')
+            key.with_suffix('.json').write_text('{"screen":"clothed-v1"}')
             self.assertFalse(available(key))
 
     def test_screening(self):
