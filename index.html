@@ -35,17 +35,14 @@ canvas{display:block;width:100%;aspect-ratio:2/1;margin:24px 0 0 -4%}
 fieldset{padding:0;margin:0 0 28px;border:none;min-width:0}
 legend,.field{display:block;font-weight:600;margin-bottom:12px;padding:0}
 #gender{display:block;width:100%;margin-bottom:24px;padding:14px;border:1px solid var(--blue);border-radius:14px;color:var(--blue);background:#f2f3ff;font:600 16px system-ui;cursor:pointer}
-.option{position:relative;text-align:center;flex:1;padding:11px 3px;border-radius:13px;font-size:15px;font-weight:550;color:var(--muted);border:1px solid transparent}
-.option input{position:absolute;opacity:0;width:1px;height:1px}
-.option:has(:checked){background:white;box-shadow:0 2px 5px #25253916;color:var(--blue)}
+.traits{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.option{display:flex;align-items:center;gap:9px;min-height:44px;padding:8px 12px;border:1px solid var(--line);border-radius:13px;font-size:15px}
+.option input{width:17px;height:17px;margin:0;cursor:pointer;flex:none}
+.option:has(:checked){background:#f2f3ff;border-color:var(--blue);color:var(--blue)}
+legend small{font-weight:400;margin-left:6px}
 .ages{display:flex;gap:12px;align-items:center;margin-bottom:28px}
 .ages label{display:flex;align-items:center;justify-content:space-between;flex:1;border:1px solid var(--line);border-radius:14px;padding:12px 14px;color:var(--muted);font-size:14px}
 .ages input{color:var(--ink);font-weight:600;font-size:17px;border:none;width:3.3em;background:transparent}
-.quality{display:flex;gap:10px}
-.quality .option{text-align:left;padding:14px;border:1px solid var(--line);color:var(--ink)}
-.quality .option:has(:checked){background:#f2f3ff;border-color:var(--blue);box-shadow:inset 0 0 0 1px var(--blue);color:var(--blue)}
-.quality small{display:block;font-size:12px;font-weight:450;margin-top:3px}
-.quality .option:has(:checked):after{content:'✓';position:absolute;right:12px;top:12px}
 .primary{display:flex;align-items:center;justify-content:space-between;background:var(--blue);color:white;width:100%;min-height:58px;border:0;padding:14px 22px}
 .primary b{font-size:23px;font-weight:400;line-height:1}
 .note{margin-top:13px;font-size:13px;text-align:center}
@@ -93,7 +90,7 @@ header{height:68px}.brand{font-size:26px}header small{display:none}
 .intro h1{font-size:clamp(44px,11vw,60px)}.intro p{font-size:15px;margin-top:14px;max-width:90%}
 canvas{position:absolute;right:-1%;top:0;width:35%;height:88px;margin:0}
 .panel{padding:20px;border-radius:22px}fieldset,.ages{margin-bottom:22px}
-.ages label{padding:11px}.quality .option{padding:12px 9px}.quality small{font-size:11px}
+.ages label{padding:11px}.option{font-size:14px;padding:8px;gap:6px}
 #game{margin:24px auto}.row{gap:9px}.pick{border-radius:16px}.pick span{bottom:8px;left:8px;font-size:12px;padding:5px 10px}
 #gallery{flex-wrap:wrap}#gallery button{flex:1 1 43%;max-width:48%}
 #gallery button:first-child{flex-basis:100%;max-width:76%}
@@ -120,12 +117,18 @@ canvas{position:absolute;right:-1%;top:0;width:35%;height:88px;margin:0}
 </select>
 <div class="field">Age range</div>
 <div class="ages"><label>From <input name="low" type="number" min="25" max="80" required value="25"></label>–<label>To <input name="high" type="number" min="25" max="80" required value="80"></label></div>
-<fieldset><legend>Portrait quality</legend><div class="quality">
-<label class="option"><input type="radio" name="quality" value="photo" checked>Photo<small>More detail</small></label>
-<label class="option"><input type="radio" name="quality" value="fast">Fast<small>Less waiting</small></label>
-</div></fieldset>
+<fieldset><legend>Look &amp; mood <small>Optional</small></legend><div class="traits">
+<label class="option"><input type="checkbox" name="moods" value="sweet">Sweet</label>
+<label class="option"><input type="checkbox" name="moods" value="sexy">Sexy</label>
+<label class="option"><input type="checkbox" name="moods" value="happy">Happy</label>
+<label class="option"><input type="checkbox" name="moods" value="mysterious">Mysterious</label>
+<label class="option"><input type="checkbox" name="moods" value="playful">Playful</label>
+<label class="option"><input type="checkbox" name="moods" value="confident">Confident</label>
+<label class="option"><input type="checkbox" name="moods" value="thoughtful">Thoughtful</label>
+<label class="option"><input type="checkbox" name="moods" value="relaxed">Relaxed</label>
+</div><p class="note">Pick any combination or leave blank for variety.</p></fieldset>
 <button class="primary" id="begin">Start comparing <b>→</b></button>
-<p class="note" id="download">Photo downloads several GB on first use.</p></div></form>
+<p class="note" id="download">First use downloads several GB of model files.</p></div></form>
 <section hidden id="game">
 <div id="count"></div><progress id="bar" aria-label="Comparisons completed"></progress>
 <h1 id="heading"></h1><p id="feedback" role="status"></p><p id="background"></p>
@@ -234,9 +237,12 @@ function render(){
 $('setup').oninput=()=>{
  const fields=$('setup').elements
  fields.high.setCustomValidity(+fields.low.value>+fields.high.value?'Choose an end age at least as high as the start age.':'')
- $('download').textContent=fields.quality.value==='photo'?'Photo downloads several GB on first use.':'Fast uses SD-Turbo. First use downloads model files.'
 }
-$('setup').onsubmit=e=>{e.preventDefault();send({...Object.fromEntries(new FormData(e.target)),gender:$('gender').value})}
+$('setup').onsubmit=e=>{
+ e.preventDefault()
+ const form=new FormData(e.target)
+ send({...Object.fromEntries(form),moods:form.getAll('moods')})
+}
 $('pair').ontouchstart=e=>start=e.touches[0]
 $('pair').ontouchend=e=>{if(!start)return;const end=e.changedTouches[0],dx=end.clientX-start.clientX,dy=end.clientY-start.clientY;start=null;if(Math.abs(dx)>50&&Math.abs(dx)>Math.abs(dy)*1.3){e.preventDefault();vote(dx>0?'right':'left')}}
 document.onkeydown=e=>{if(['ArrowLeft','ArrowRight'].includes(e.key))vote(e.key==='ArrowLeft'?'left':'right')}

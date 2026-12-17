@@ -13,6 +13,7 @@ import refine
 from safety import VERSION
 from engine import rank, weighted
 from portraits import available
+from photography import MOODS
 
 app=FastAPI()
 root=refine.ROOT
@@ -127,11 +128,11 @@ async def play(d:dict):
                 raise ValueError
         except (ValueError,TypeError,KeyError):
             raise HTTPException(400,'Choose a valid gender and age range from 25 to 80.')
-        quality=d.get('quality','photo')
-        if quality not in ('photo','fast'):
-            raise HTTPException(400,'Unknown quality setting.')
+        moods=d.get('moods',[])
+        if not isinstance(moods,list) or any(not isinstance(m,str) or m not in MOODS for m in moods):
+            raise HTTPException(400,'Unknown portrait mood.')
         token=secrets.token_urlsafe(24)
-        s=dict(screen=VERSION,quality=quality,batch=secrets.token_hex(16),low=low,high=high,gender=d['gender'],
+        s=dict(screen=VERSION,moods=list(dict.fromkeys(moods)),batch=secrets.token_hex(16),low=low,high=high,gender=d['gender'],
                ids=[],pair=[],history=[],total=30)
         refine.start(token,s['batch'],s)
         save(token,s)

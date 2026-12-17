@@ -38,7 +38,9 @@ def start(token, batch, s, source=None):
     folder.mkdir(parents=True)
     (folder/'.owner').write_text(hashlib.sha256(token.encode()).hexdigest())
     env=dict(os.environ, DUET_OUTPUT=str(folder), DUET_INPUT=str(ROOT/s['batch']))
-    args=['--quality',s.get('quality','fast'),'--seed',str(secrets.randbits(32)),'--device',os.getenv('DUET_DEVICE','xpu')]
+    args=['--seed',str(secrets.randbits(32)),'--device',os.getenv('DUET_DEVICE','xpu')]
+    for mood in s.get('moods',[]):
+        args.extend(['--mood',mood])
     if source:
         streak=0
         for winner in reversed(s.get('winners',[])):

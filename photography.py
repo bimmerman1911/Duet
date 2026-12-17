@@ -34,7 +34,18 @@ def inherited_traits(prompt, seed, slot, streak):
     count=min(len(traits), 2 if streak else 2+slot%2)
     return {j:traits[j] for j in rng.sample(list(traits),count)}
 
-def direction(seed, index, gender, age, inherited=None):
+MOODS = {
+    'sweet': ('gentle friendly smile', 'warm caring eyes'),
+    'sexy': ('confident lingering gaze', 'subtle flirtatious smile'),
+    'happy': ('joyful open smile', 'laughing eyes'),
+    'mysterious': ('enigmatic half smile', 'quiet intense gaze'),
+    'playful': ('mischievous grin', 'teasing raised eyebrow'),
+    'confident': ('assured expression', 'steady direct gaze'),
+    'thoughtful': ('reflective expression', 'pensive gaze'),
+    'relaxed': ('easy smile', 'calm unposed expression'),
+}
+
+def direction(seed, index, gender, age, inherited=None, expression=None):
     parts=[]
     for j, choices in enumerate(OPTIONS):
         values=choices.split('|')
@@ -42,6 +53,8 @@ def direction(seed, index, gender, age, inherited=None):
         random.Random(f'{seed}-{j}-{cycle}').shuffle(values)
         parts.append((inherited or {}).get(j,values[pos]))
     shape,skin,eyes,nose,color,hair,mood,scene,clothes,detail,pose=parts
+    if expression:
+        mood=random.Random(seed+index).choice(MOODS[expression])
     subject='woman' if gender=='women' else 'man'
     if gender=='men':
         hair+=random.Random(seed+index).choice([', trimmed beard',', stubble',', clean shaven',''])
@@ -50,14 +63,9 @@ def direction(seed, index, gender, age, inherited=None):
             f'tight face close-up, fully clothed in a {clothes}, {mood}, {scene}, '
             f'{shape}, {skin}, {eyes}, {nose}, {color} {hair}, {pose}')
 
-def load_pipeline(quality, device):
+def load_pipeline(device):
     import torch
-    from diffusers import AutoPipelineForText2Image
     dtype=torch.float16 if device=='xpu' else torch.float32
-    if quality=='fast':
-        options={'variant':'fp16'} if device=='xpu' else {}
-        return AutoPipelineForText2Image.from_pretrained(
-            'stabilityai/sd-turbo',use_safetensors=True,torch_dtype=dtype,**options)
     from diffusers import AutoencoderKL, StableDiffusionPipeline, DPMSolverMultistepScheduler
     from huggingface_hub import hf_hub_download
     checkpoint=hf_hub_download('SG161222/Realistic_Vision_V6.0_B1_noVAE',
@@ -71,17 +79,9 @@ def load_pipeline(quality, device):
         pipe.scheduler.config,algorithm_type='dpmsolver++',use_karras_sigmas=True)
     return pipe
 
-def settings(quality,base):
-    if quality=='fast':
-        args=dict(num_inference_steps=4,guidance_scale=0.0)
-    else:
-        args=dict(num_inference_steps=22,guidance_scale=5.5,
-                  negative_prompt=('makeup, lipstick, eyeliner, mascara, false lashes, '
-                                   'fashion model, glamour photography, studio lighting, '
-                                   'airbrushed, beauty filter, plastic skin, CGI, cartoon, '
-                                   'blurry, group, watermark, child, teenager, nudity'))
-    if base is not None:
-        args.update(image=base,strength=.55)
-    else:
-        args.update(width=512,height=640 if quality=='photo' else 512)
-    return args
+def settings():
+    return dict(width=512, height=640, num_inference_steps=22, guidance_scale=5.5,
+                negative_prompt=('makeup, lipstick, eyeliner, mascara, false lashes, '
+                                 'fashion model, glamour photography, studio lighting, '
+                                 'airbrushed, beauty filter, plastic skin, CGI, cartoon, '
+                                 'blurry, group, watermark, child, teenager, nudity'))

@@ -1,7 +1,7 @@
 from safety import Screen, VERSION
 """Produce local synthetic portraits and visual embeddings."""
 from portraits import available
-from photography import direction, inherited_traits, load_pipeline, settings
+from photography import MOODS, direction, inherited_traits, load_pipeline, settings
 import os
 import argparse, json, time, uuid
 from pathlib import Path
@@ -30,7 +30,7 @@ def main():
     p.add_argument('--seed',type=int,default=42)
     p.add_argument('--from-pick',help='Portrait ID to refine')
     p.add_argument('--max-age',type=int,choices=range(25,81))
-    p.add_argument('--quality',choices=['fast','photo'],default='photo')
+    p.add_argument('--mood',action='append',choices=MOODS,default=[])
     p.add_argument('--streak',type=int,default=0)
     a=p.parse_args()
     if a.max_age and a.max_age<a.age:
@@ -57,7 +57,7 @@ def main():
     model='openai/clip-vit-base-patch32'
     encoder=CLIPModel.from_pretrained(model,use_safetensors=True).eval()
     processor=CLIPProcessor.from_pretrained(model)
-    pipe=load_pipeline(a.quality,a.device).to(a.device)
+    pipe=load_pipeline(a.device).to(a.device)
     pipe.enable_attention_slicing()
     root=Path(os.getenv('DUET_OUTPUT','data'))
     root.mkdir(exist_ok=True)
@@ -75,12 +75,14 @@ def main():
             age=rng.randint(a.age,a.max_age or a.age)
             g=['women','men'][i%2] if a.gender=='both' else a.gender
             traits=inherited_traits(meta.get('prompt',''),a.seed,i,a.streak) if meta else {}
-            prompt=direction(a.seed,attempt,g,age,traits)
+            # Keep each requested mood through retries and alternate independently of gender.
+            offset=i//(2*len(a.mood)) if a.mood and a.gender=='both' else 0
+            mood=a.mood[(i+offset)%len(a.mood)] if a.mood else None
+            prompt=direction(a.seed,attempt,g,age,traits,mood)
             t=time.perf_counter()
-            options=settings(a.quality,None)
-            if a.quality=='photo':
-                options['negative_prompt'] += ', bare chest, exposed breasts, cleavage, topless, lingerie, swimwear, shirtless, suggestive pose, low neckline'
-                options['negative_prompt'] += ', woman, female portrait' if g=='men' else ', man, male portrait'
+            options=settings()
+            options['negative_prompt'] += ', bare chest, exposed breasts, cleavage, topless, lingerie, swimwear, shirtless, suggestive pose, low neckline'
+            options['negative_prompt'] += ', woman, female portrait' if g=='men' else ', man, male portrait'
             img=pipe(prompt,**options,
                      generator=torch.Generator(device='cpu').manual_seed(seed)).images[0]
             print(seed,round(time.perf_counter()-t,3),'seconds',flush=True)
@@ -103,7 +105,7 @@ def main():
                 previous.append(vec.clone())
             key=uuid.uuid4().hex
             img.save(root/(key+'.jpg'),quality=94)
-            record=dict(screen=VERSION,id=key,quality=a.quality,prompt=prompt,age=age,gender=g,seed=seed,features=(vec/vec.norm()).tolist())
+            record=dict(screen=VERSION,id=key,quality='photo',mood=mood,prompt=prompt,age=age,gender=g,seed=seed,features=(vec/vec.norm()).tolist())
             tmp=root/(key+'.tmp')
             tmp.write_text(json.dumps(record))
             tmp.replace(root/(key+'.json'))

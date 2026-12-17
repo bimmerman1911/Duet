@@ -9,7 +9,8 @@ import sys,os,time,json,uuid
 from pathlib import Path
 root=Path(os.environ['DUET_OUTPUT'])
 def arg(k): return sys.argv[sys.argv.index(k)+1]
-assert arg('--quality')=='photo'
+assert '--quality' not in sys.argv
+assert [sys.argv[i+1] for i,x in enumerate(sys.argv) if x=='--mood']==(['sweet','happy'] if Path('moods').exists() else [])
 if '--from-pick' in sys.argv:
     assert (Path(os.environ['DUET_INPUT'])/(arg('--from-pick')+'.jpg')).exists()
     if Path('fail').exists(): sys.exit(1)
@@ -92,15 +93,15 @@ class Test(unittest.TestCase):
             text=direction(42,0,gender,35)
             self.assertIn('without makeup',text)
             self.assertIn('fully clothed',text)
-        for base in (None,object()):
-            negative=settings('photo',base)['negative_prompt']
-            self.assertIn('eyeliner',negative)
-            self.assertIn('fashion model',negative)
-        self.assertEqual(prompts[0],direction(42,0,'women',35))
-        self.assertTrue(all('35 year old adult woman' in x for x in prompts))
-        self.assertEqual(settings('photo',None)['height'],640)
-        self.assertEqual(settings('fast',None)['guidance_scale'],0)
-        self.assertNotIn('height',settings('photo',object()))
+        from photography import MOODS
+        for key, descriptions in MOODS.items():
+            text=direction(42,0,'women',35,expression=key)
+            self.assertTrue(any(d in text for d in descriptions))
+            self.assertIn('fully clothed',text)
+        self.assertIn('eyeliner',settings()['negative_prompt'])
+        self.assertEqual(settings()['num_inference_steps'],22)
+        self.assertEqual(settings()['height'],640)
+        self.assertEqual(prompts[0],direction(42,0,'women',35,expression=None))
 
     def test_flow(self):
         old=os.getcwd()
@@ -145,6 +146,8 @@ class Test(unittest.TestCase):
                         self.assertFalse((app.root/session['batch']).exists())
                         self.assertFalse(app.refine.busy())
                         self.assertEqual(c.post('/play',json={'token':session['token']}).status_code,404)
+                    Path('moods').touch()
+                    opts['moods']=['sweet','happy']
                     r=post(**opts)
                     self.assertTrue(r['waiting'])
                     token=r['token']

@@ -29,7 +29,7 @@ Model terms and limitations apply separately. See https://huggingface.co/stabili
 
 ## Portrait quality
 
-New sessions default to Photo (Realistic Vision V6 B1, DPM++ Karras, 22 steps, 512×640). First use downloads several GB. Fast uses SD-Turbo at 4 steps and 512×512. Both modes rotate facial structure, hair, lighting, clothing, settings and expressions. Scoring uses a central crop to reduce background influence. Refinement inherits the session setting. Older sessions keep Turbo. For a terminal comparison use generate.py --quality photo or --quality fast with the same seed. No A750 throughput or visual quality guarantee.
+All portraits use Realistic Vision V6 B1 at 512×640 with 22 steps. Look & mood is optional. Leave everything unchecked for the usual range of expressions. Multiple choices rotate across portraits and carry into refinement. Sexy uses subtle facial expressions while keeping the same clothing and safety checks. CLI example: python generate.py --mood happy --mood sweet
 
 Additional model sources and terms:
 - https://huggingface.co/SG161222/Realistic_Vision_V6.0_B1_noVAE
@@ -37,7 +37,7 @@ Additional model sources and terms:
 - https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5
 
 ### Portrait matching
-Both quality modes screen each generated portrait before saving. CLIP compares the full image and central crop against paired text descriptions. Ambiguous or opposite matches trigger another seed for the same requested category, with a total budget of four attempts per requested image on average. This similarity check can misclassify appearances and bias the set of portraits. It does not establish identity or age. Existing sessions retain their previously generated images.
+Duet screens each generated portrait before saving. CLIP compares the full image and central crop against paired text descriptions. Ambiguous or opposite matches trigger another seed for the same requested category, with a total budget of four attempts per requested image on average. This similarity check can misclassify appearances and bias the set of portraits. It does not establish identity or age. Existing sessions retain their previously generated images.
 
 ### Content screening and reset
 The generator requests tightly framed, fully clothed portraits. Before saving, it runs [Falconsai/nsfw_image_detection](https://huggingface.co/Falconsai/nsfw_image_detection) locally on CPU on both the full image and a lower crop. The first run downloads additional weights. Either score at or above 0.05, invalid scores or a blank image trigger rejection. A missing model stops generation. Screening is probabilistic and can miss inappropriate images or reject acceptable ones. Unscreened sessions require a reset.
