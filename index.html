@@ -9,57 +9,64 @@
 <div class="row"><label>Age from<input name="low" type="number" min="25" max="80" required value="25"></label><label>To<input name="high" type="number" min="25" max="80" required value="80"></label></div>
 <button class="primary">Start comparing →</button><p>Age is approximate. Your choices stay on this server.</p></form>
 <section hidden id="game"><h1 id="heading"></h1><p id="count"></p><progress id="bar"></progress>
-<div id="compare"><div class="row" id="pair"></div><div class="row"><button onclick="vote('tie')">Equal</button><button onclick="vote('neither')">Neither</button></div>
+<p id="background"></p><div id="compare"><div class="row" id="pair"></div><div class="row"><button onclick="vote('tie')">Equal</button><button onclick="vote('neither')">Neither</button></div>
 <p>Tap a portrait or swipe toward your choice.</p></div>
 <button id="toggle" onclick="results=!results;render()"></button><div class="row" id="gallery"></div></section>
-<section hidden id="work" aria-live="polite"><h1>Refining your pick</h1>
-<img id="source" style="width:144px;border-radius:20px;margin:auto" alt="Selected portrait">
+<section hidden id="work" aria-live="polite"><h1>Preparing portraits</h1>
+
 <p id="stage"></p><progress id="generation" aria-label="Portraits generated"></progress>
 <p>You can refresh this page without losing progress.</p></section>
 <p id="msg" role="alert"></p><button id="erase" hidden>Delete session & start over</button></main>
 <script>
 const $=id=>document.getElementById(id)
 let state,busy=false,results=false,start
-function progress(job){
- $('setup').hidden=$('game').hidden=$('erase').hidden=true
- $('work').hidden=false
- $('source').src='/image/'+job.source
- $('stage').textContent=job.stage+' · '+job.done+' of '+job.total
+let timer
+function progress(){
  const bar=$('generation')
- bar.max=job.total
- if(job.stage==='Loading models')bar.removeAttribute('value')
- else bar.value=job.done
+ const needed=(state.round||0)*2+2
+ $('stage').textContent=state.stage+' · '+state.done+' of '+needed+' needed to continue'
+ bar.max=needed
+ if(state.stage==='Loading models')bar.removeAttribute('value')
+ else bar.value=state.done
+ $('work').hidden=false
+ $('game').hidden=$('setup').hidden=$('erase').hidden=true
 }
-async function send(data){
- if(busy)return
- busy=true;$('msg').textContent=''
+async function send(data,poll=false){
+ if(busy&&!poll)return
+ if(!poll)busy=true
+ clearTimeout(timer)
+ const before=state
+ if(!poll)$('msg').textContent=''
  try{
  const r=await fetch('/play',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
- let res=await r.json()
+ const res=await r.json()
+ if(poll&&(busy||state!==before))return
+ if(r.status===404||data.action==='delete'&&r.ok){localStorage.removeItem('duet');location.reload();return}
  if(!r.ok)throw Error(res.detail)
- if(data.action==='delete'){localStorage.removeItem('duet');location.reload();return}
- if(res.job){
-   state=null;results=false
-   let job=res.job
-   while(job && job.running){
-     progress(job)
-     await new Promise(resolve=>setTimeout(resolve,750))
-     const poll=await fetch('/play',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:res.token,action:'status'})})
-     if(!poll.ok)throw Error('Connection interrupted. Refresh to reconnect.')
-     job=await poll.json()
-   }
-   const next=await fetch('/play',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:res.token})})
-   res=await next.json()
-   if(!next.ok)throw Error(res.detail)
-   if(job?.stage==='Failed')$('msg').textContent='Generation stopped. Check server output and retry Refine.'
- }
- $('work').hidden=true
- state=res;localStorage.setItem('duet',res.token);render()
+ state=res
+ localStorage.setItem('duet',res.token)
+ if(data.action==='refine'||before?.batch!==res.batch)results=false
+ if(res.failed)$('msg').textContent='Generation stopped early. Check the server output.'
+ if(res.waiting)progress()
+ else if(poll&&!before.waiting&&res.running&&!results)background()
+ else render()
  }catch(e){$('msg').textContent=e.message}
- finally{busy=false}
+ finally{
+   if(!poll)busy=false
+   if(state?.running&&!busy){
+     clearTimeout(timer)
+     timer=setTimeout(()=>send({token:state.token},true),850)
+   }
+ }
 }
-function vote(action){if(state&&!results&&state.pair.length)send({token:state.token,round:state.round,action})}
+function background(){
+ $('background').textContent=state.running?'Generating in background · '+state.done+' of '+state.target:''
+}
+function vote(action){if(state&&!results&&state.pair.length)send({token:state.token,round:state.round,batch:state.batch,action})}
 function render(){
+ $('work').hidden=true
+ background()
+ $('erase').disabled=state.running
  const done=!state.pair.length,show=done||results
  $('setup').hidden=true;$('game').hidden=false;$('erase').hidden=false
  $('heading').textContent=show?'Your top picks':'Which do you prefer?'
@@ -67,13 +74,13 @@ function render(){
  $('bar').max=state.total;$('bar').value=state.round
  $('compare').hidden=show;$('toggle').hidden=done||(!show&&!state.best.length)
  $('toggle').textContent=show?'Keep comparing':'View top picks'
- $('pair').innerHTML=state.pair.map((k,i)=>'<button onclick="vote(\''+(i?'right':'left')+'\')"><img draggable="false" alt="" src="/image/'+k+'"><span>'+(i?'Right →':'← Left')+'</span></button>').join('')
- $('gallery').innerHTML=show?(state.best.map(k=>`<button onclick="send({token:state.token,action:'refine',key:'${k}'})"><img alt="Preferred portrait" src="/image/${k}">Refine</button>`).join('')||'<p>No clear preference yet.</p>'):''
+ $('pair').innerHTML=state.pair.map((k,i)=>'<button onclick="vote(\''+(i?'right':'left')+'\')"><img draggable="false" alt="" src="/image/'+state.batch+'/'+k+'"><span>'+(i?'Right →':'← Left')+'</span></button>').join('')
+ $('gallery').innerHTML=show?(state.best.map(k=>`<button ${state.running?"disabled":""} onclick="send({token:state.token,action:'refine',key:'${k}'})"><img alt="Preferred portrait" src="/image/${state.batch}/${k}">${state.running?"Refine after batch":"Refine"}</button>`).join('')||'<p>No clear preference yet.</p>'):''
 }
 $('setup').onsubmit=e=>{e.preventDefault();send(Object.fromEntries(new FormData(e.target)))}
 $('pair').ontouchstart=e=>start=e.touches[0].clientX
 $('pair').ontouchend=e=>{const dx=e.changedTouches[0].clientX-start;if(Math.abs(dx)>50){e.preventDefault();vote(dx>0?'right':'left')}}
 document.onkeydown=e=>{if(['ArrowLeft','ArrowRight'].includes(e.key))vote(e.key==='ArrowLeft'?'left':'right')}
-$('erase').onclick=()=>{if(confirm('Delete all choices in this session?'))send({token:localStorage.getItem('duet'),action:'delete'})}
+$('erase').onclick=()=>{if(confirm('Delete all portraits and choices in this session?'))send({token:localStorage.getItem('duet'),action:'delete'})}
 if(localStorage.duet){$('erase').hidden=false;send({token:localStorage.duet})}
 </script></html>

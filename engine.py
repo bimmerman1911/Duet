@@ -3,7 +3,7 @@ import numpy as np
 from scipy.special import expit
 from scipy.spatial.distance import cdist
 
-def rank(features, history, rng, priority=()):
+def rank(features, history, rng, preference=None):
     x = np.asarray(features, float)
     n = len(x)
     seen, wins, rejected, rows, targets = set(), set(), set(), [], []
@@ -31,14 +31,13 @@ def rank(features, history, rng, priority=()):
             A = D@KD + np.diag(1/w)
             mean = KD @ np.linalg.solve(A, f+(targets-p)/w)
         cov = K - KD @ np.linalg.solve(A,KD.T)
+    if preference is not None:
+        mean += x @ np.asarray(preference)
     best = sorted(wins-rejected,key=lambda i:-mean[i])
     free = sorted(set(range(n))-seen)
-    fresh = [i for i in free if i in priority]
-    if len(fresh)>=2:
-        free = fresh
     if len(free)<2:
         return [], best
-    if len(history)<5:
+    if len(history)<5 and preference is None:
         # Maximin coverage across the opening rounds
         def far(ids):
             return max(free,key=lambda i:min(1-K[i,j] for j in ids))

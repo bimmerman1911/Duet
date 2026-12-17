@@ -9,19 +9,16 @@ Install Intel compute drivers per https://docs.pytorch.org/docs/stable/notes/get
     bash install.sh
     source .venv/bin/activate
     python -m unittest
-    python generate.py --count 2
-
-The initial run downloads multiple GB from Hugging Face. Check the printed device name and warm timings. If XPU fails try --device cpu (slow, separate full precision weights). Completed portraits appear automatically. Older .skip markers remain respected. No portraits are included. Age and gender filters use generation targets, not verified demographics. Targets are 25–80. The default two images are one per gender at age 35. Choose Everyone and include 35 to compare them.
-
-    python generate.py --count 60 --gender women --age 35 --seed 100
-    python generate.py --count 60 --gender men --age 35 --seed 200
     bash start.sh
 
-Visit http://127.0.0.1:8000. Vary --age and use unique seed ranges for more variety. For a trusted private LAN use .venv/bin/python -m uvicorn app:app --host 0.0.0.0 and visit the computer's LAN IP on port 8000. No authentication or TLS, never expose publicly. Session keys live in browser local storage. Choices are in data/local.sqlite. Delete a session from that browser. Portrait files remain on disk.
+Open http://127.0.0.1:8000. Select gender and target ages (25–80). The server generates 30 new portraits. Everyone alternates women and men. The first pair appears after two images finish. If you catch up, the next pair appears automatically. Model downloads on first use take several GB. Age and presentation are prompt targets, not verified demographics. To use the CPU run DUET_DEVICE=cpu bash start.sh.
 
-## How it works
-First five pairs maximize coverage in normalized CLIP image embeddings. Later rounds fit a Gaussian process with pairwise logistic likelihood via Laplace approximation. The challenger score rewards uncertainty relative to the predicted favourite. Equal is a half vote, neither skips both. Each matching picture appears once per session, up to 512 candidates. Top picks rank prior winners. CLIP can pick up unrelated cues such as background. This is exploratory, not a validated measure of attraction.
+One local server process and one generator at a time. No authentication or TLS. Keep private. Refresh to reconnect. Server restarts interrupt generation. Old shared-library sessions are retired and shared files under data/ are left untouched.
 
-Select **Refine** on a top pick to generate 12 variations on the server. Progress counts completed files after model loading. Comparisons resume automatically with the new batch first. Keep the single server process running. Refreshing reconnects to an active job. Set DUET_DEVICE=cpu before launching for CPU inference. Only one batch runs at a time. Outputs may drift from the reference.
+## Refinement and storage
+
+Once generation finishes, choose Refine on a top pick for 12 variations. After two replacements are ready, Duet removes the old session batch (including the source), replaces its vote history with a compact preference vector and starts a fresh comparison count. Failed starts retain the previous batch. Delete session removes the current batch and session record. Files are in data/batches and sessions in data/local.sqlite. The standalone generate.py CLI writes to a separate library that the web app ignores.
+
+Initial comparisons maximize diversity among available CLIP embeddings. Later comparisons use a Gaussian process with pairwise logistic likelihood, approximate posterior and uncertainty bonus. Refined comparisons incorporate the saved preference direction. Results are exploratory.
 
 Model terms and limitations apply separately. See https://huggingface.co/stabilityai/sd-turbo and https://huggingface.co/openai/clip-vit-base-patch32 before use. No model weights, user sessions or generated images belong in Git.

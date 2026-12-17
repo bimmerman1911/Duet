@@ -1,50 +1,45 @@
-"""One local GPU worker. Only completed images count toward progress."""
+"""One generator at a time. Each batch owns a separate output directory."""
 import asyncio
 import os
-import re
 import secrets
 import sys
 from pathlib import Path
-from portraits import available
 
-COUNT = 12
+ROOT = Path('data/batches')
 jobs = {}
 
-async def generate(token, key):
-    job = jobs[token]
+async def worker(job, args, env):
+    proc = None
     try:
-        process = await asyncio.create_subprocess_exec(
-            sys.executable, '-u', 'generate.py', '--count', str(COUNT),
-            '--seed', str(secrets.randbits(32)), '--from-pick', key,
-            '--device', os.getenv('DUET_DEVICE','xpu'),
+        proc = await asyncio.create_subprocess_exec(
+            sys.executable, '-u', 'generate.py', *args, env=env,
             stdout=asyncio.subprocess.PIPE)
-        async for line in process.stdout:
-            message = line.decode(errors='replace').strip()
-            if message == 'GENERATING':
+        async for line in proc.stdout:
+            if line.strip() == b'GENERATING':
                 job['stage'] = 'Generating portraits'
-            elif re.fullmatch(r'READY [0-9a-f]{32}', message):
-                portrait = message.split()[1]
-                if available(Path('data')/portrait):
-                    job['keys'].append(portrait)
-                    job['done'] = len(job['keys'])
-            else:
-                print(message, flush=True)
-        if await process.wait() or job['done'] != COUNT:
-            raise RuntimeError('Incomplete batch')
-        job['stage'] = 'Complete'
+            elif not line.startswith(b'READY '):
+                print(line.decode(errors='replace').strip(), flush=True)
+        job['stage'] = 'Complete' if await proc.wait()==0 else 'Failed'
     except Exception as exc:
-        print('Refinement failed', exc, flush=True)
+        print('Generation failed', exc, flush=True)
         job['stage'] = 'Failed'
     finally:
+        if proc and proc.returncode is None:
+            proc.kill()
+            await proc.wait()
         job['running'] = False
 
-def start(token, key):
-    job = jobs[token] = dict(stage='Loading models', running=True,
-                             done=0, total=COUNT, keys=[], source=key)
-    job['task'] = asyncio.create_task(generate(token, key))
-    return status(token)
+def start(token, batch, s, source=None):
+    folder=ROOT/batch
+    folder.mkdir(parents=True)
+    env=dict(os.environ, DUET_OUTPUT=str(folder), DUET_INPUT=str(ROOT/s['batch']))
+    args=['--seed',str(secrets.randbits(32)),'--device',os.getenv('DUET_DEVICE','xpu')]
+    if source:
+        args += ['--from-pick',source,'--count','12']
+    else:
+        args += ['--gender',s['gender'],'--age',str(s['low']),'--max-age',str(s['high']),'--count','30']
+    job=jobs[token]=dict(running=True,stage='Loading models')
+    job['task']=asyncio.create_task(worker(job,args,env))
 
-def status(token):
-    job = jobs.get(token)
-    if job:
-        return {k:job[k] for k in ('stage','done','total','running','source')}
+def busy():
+    return any(j['running'] for j in jobs.values())
