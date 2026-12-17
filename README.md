@@ -43,3 +43,7 @@ Duet screens each generated portrait before saving. CLIP compares the full image
 The generator requests tightly framed, fully clothed portraits. Before saving, it runs [Falconsai/nsfw_image_detection](https://huggingface.co/Falconsai/nsfw_image_detection) locally on CPU on both the full image and a lower crop. The first run downloads additional weights. Either score at or above 0.05, invalid scores or a blank image trigger rejection. A missing model stops generation. Screening is probabilistic and can miss inappropriate images or reject acceptable ones. Unscreened sessions require a reset.
 
 Delete session & start over stops the worker and removes the current session’s batch, partial files, archive, database record and any orphan batches marked as belonging to it. Old shared-library files referenced by this session are removed only if no other session references them. Other sessions, unrelated standalone files, the database container and downloaded models remain.
+
+## Saved gallery
+
+Use Save under a comparison, top pick or previous favourite without voting. Open Gallery to view, remove or download the saved JPEGs as a ZIP. Saved copies in data/local.sqlite survive refinement and session deletion. A browser cookie grants access for one year from the last gallery visit. Clearing cookies or switching browser profiles loses access without removing the stored copies. Download a ZIP first and use Remove for copies you want deleted.

@@ -174,6 +174,17 @@ class Test(unittest.TestCase):
                     batch=r['batch']
                     self.assertEqual(post(token=token)['pair'],r['pair'])
                     self.assertEqual(c.get('/image/'+batch+'/'+r['pair'][0]).status_code,200)
+                    self.assertEqual(c.get('/gallery').json(),[])
+                    kept=r['pair'][0]
+                    (app.root/batch/(kept+'.jpg')).write_bytes(b'portrait')
+                    url='/gallery/'+kept
+                    for _ in range(2):
+                        self.assertEqual(c.post(url,json={'token':token}).status_code,204)
+                    self.assertEqual(c.get('/gallery').json(),[kept])
+                    with TestClient(app.app) as stranger:
+                        self.assertEqual(stranger.get('/gallery').json(),[])
+                        self.assertEqual(stranger.get(url).status_code,404)
+                        stranger.delete(url)
                     r=post(token=token,action='left',round=0,batch=batch)
                     self.assertTrue(r['waiting'])
                     Path('pause').unlink()
@@ -221,6 +232,13 @@ class Test(unittest.TestCase):
                     self.assertFalse(app.refine.busy())
                     self.assertEqual(list(app.root.iterdir()),[app.root/other['batch']])
                     self.assertFalse((app.root/archive).exists())
+                    import io, zipfile
+                    self.assertEqual(c.get(url).content,b'portrait')
+                    with zipfile.ZipFile(io.BytesIO(c.get('/gallery.zip').content)) as z:
+                        self.assertEqual(z.namelist(),[kept+'.jpg'])
+                        self.assertEqual(z.read(kept+'.jpg'),b'portrait')
+                    self.assertEqual(c.delete(url).status_code,204)
+                    self.assertEqual(c.get('/gallery').json(),[])
                     self.assertFalse((app.root/r['batch']).exists())
                     self.assertTrue((app.root/other['batch']).exists())
                     self.assertTrue(Path('data/legacy.jpg').exists())

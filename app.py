@@ -1,3 +1,7 @@
+from tempfile import SpooledTemporaryFile
+from zipfile import ZipFile
+from fastapi import Depends, Request
+from fastapi.responses import Response, JSONResponse, StreamingResponse
 import hashlib
 import json
 import secrets
@@ -22,6 +26,76 @@ db=sqlite3.connect('data/local.sqlite',check_same_thread=False)
 db.execute('PRAGMA secure_delete=ON')
 db.execute('CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, body TEXT)')
 rng=np.random.default_rng()
+db.execute("""CREATE TABLE IF NOT EXISTS gallery (
+    owner TEXT, key TEXT, jpeg BLOB, PRIMARY KEY(owner,key))""")
+private={'Cache-Control':'private, no-store'}
+
+def gallery_owner(request:Request):
+    cookie=request.cookies.get('duet_gallery')
+    if not cookie:
+        raise HTTPException(403,'Enable cookies and reload Duet.')
+    return hashlib.sha256(cookie.encode()).hexdigest()
+
+@app.get('/gallery')
+async def saved(request:Request):
+    cookie=request.cookies.get('duet_gallery') or secrets.token_hex(32)
+    owner=hashlib.sha256(cookie.encode()).hexdigest()
+    keys=[k for k, in db.execute('SELECT key FROM gallery WHERE owner=? ORDER BY rowid DESC',(owner,))]
+    response=JSONResponse(keys,headers=private)
+    response.set_cookie('duet_gallery',cookie,max_age=31536000,httponly=True,samesite='strict')
+    return response
+
+@app.post('/gallery/{key}')
+async def collect(key:str,d:dict,owner:str=Depends(gallery_owner)):
+    row=db.execute('SELECT body FROM sessions WHERE token=?',(str(d.get('token')),)).fetchone()
+    if not row:
+        raise HTTPException(404)
+    session=json.loads(row[0])
+    if key in session.get('ids',[]):
+        batch=session.get('batch')
+    elif key in session.get('winners',[]):
+        batch=session.get('archive')
+    else:
+        raise HTTPException(404)
+    if not batch or not available(root/batch/key):
+        raise HTTPException(404)
+    with db:
+        db.execute('INSERT OR IGNORE INTO gallery VALUES (?,?,?)',
+                   (owner,key,(root/batch/(key+'.jpg')).read_bytes()))
+    return Response(status_code=204)
+
+@app.delete('/gallery/{key}')
+async def discard(key:str,owner:str=Depends(gallery_owner)):
+    with db:
+        db.execute('DELETE FROM gallery WHERE owner=? AND key=?',(owner,key))
+    return Response(status_code=204)
+
+@app.get('/gallery/{key}')
+async def portrait(key:str,owner:str=Depends(gallery_owner)):
+    row=db.execute('SELECT jpeg FROM gallery WHERE owner=? AND key=?',(owner,key)).fetchone()
+    if not row:
+        raise HTTPException(404)
+    return Response(row[0],media_type='image/jpeg',headers=private)
+
+@app.get('/gallery.zip')
+async def download(owner:str=Depends(gallery_owner)):
+    output=SpooledTemporaryFile(max_size=8*1024*1024)
+    try:
+        with ZipFile(output,'w') as archive:
+            for key,jpeg in db.execute('SELECT key,jpeg FROM gallery WHERE owner=? ORDER BY rowid',(owner,)):
+                archive.writestr(f'{key}.jpg',jpeg)
+        output.seek(0)
+    except Exception:
+        output.close()
+        raise
+
+    def chunks():
+        with output:
+            while chunk:=output.read(65536):
+                yield chunk
+    return StreamingResponse(chunks(),media_type='application/zip',
+        headers={**private,'Content-Disposition':'attachment; filename="Duet-gallery.zip"'})
+
 
 def save(token,s):
     with db:

@@ -68,12 +68,12 @@ img{display:block;width:100%;height:auto;object-fit:contain}
 #feedback{color:var(--pink);font-weight:600}
 #background{font-size:13px;margin:6px 0}
 #gallery{justify-content:center;align-items:flex-start;margin:22px auto}
-#gallery button{padding:6px;flex:1;min-width:0;max-width:320px;border-radius:22px}
+#gallery>div{padding:6px;flex:1;min-width:0;max-width:320px;border-radius:22px}
 #gallery img{border-radius:17px}
 #gallery span{display:block;color:var(--blue);padding:12px 2px}
 #history{text-align:left;border-top:1px solid var(--line);margin-top:38px;padding-top:24px}
 #past{display:flex;gap:14px;overflow:auto;padding:16px 3px}
-#past a{flex:0 0 116px;text-decoration:none;color:var(--muted);font-size:13px}
+#past>div{flex:0 0 116px}#past a{flex:0 0 116px;text-decoration:none;color:var(--muted);font-size:13px}
 #past img{border-radius:14px;margin-bottom:6px}
 #work{max-width:510px;margin-top:12vh}
 #work .mark{transform:scale(1.7);margin-bottom:26px;animation:pulse 2s infinite alternate}
@@ -92,14 +92,23 @@ canvas{position:absolute;right:-1%;top:0;width:35%;height:88px;margin:0}
 .panel{padding:20px;border-radius:22px}fieldset,.ages{margin-bottom:22px}
 .ages label{padding:11px}.option{font-size:14px;padding:8px;gap:6px}
 #game{margin:24px auto}.row{gap:9px}.pick{border-radius:16px}.pick span{bottom:8px;left:8px;font-size:12px;padding:5px 10px}
-#gallery{flex-wrap:wrap}#gallery button{flex:1 1 43%;max-width:48%}
-#gallery button:first-child{flex-basis:100%;max-width:76%}
-#pair{margin-top:16px}.love{padding:10px 4px}#past a{flex-basis:92px}
+#gallery{flex-wrap:wrap}#gallery>div{flex:1 1 43%;max-width:48%}
+#gallery>div:first-child{flex-basis:100%;max-width:76%}
+#pair{margin-top:16px}.love{padding:10px 4px}#past>div{flex:0 0 116px}#past a{flex-basis:92px}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+#gallery button,.save,#savedGrid button{width:100%}
+.save,#savedGrid button{color:var(--blue);margin-top:7px;padding:8px;font-size:14px}
+#saved{width:850px;max-width:94vw}
+#savedGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(145px,100%),1fr));gap:16px;margin-top:18px}
+#savedGrid img{border-radius:16px}
+#savedGrid p{grid-column:1/-1}
+#download{color:var(--blue);font-weight:600}
+#collection{padding:8px;font-size:14px;color:var(--blue)}
+@media(max-width:440px){header .row{gap:2px}#help{padding:4px}.brand{font-size:21px;gap:3px}#savedGrid{grid-template-columns:1fr 1fr}}
 </style></head>
 <body><main>
-<header><div class="brand"><i class="mark"></i>Duet</div><div class="row"><small>AI portraits · Adults only</small><button id="help" onclick="document.querySelector('dialog').showModal()">How it works</button></div></header>
+<header><div class="brand"><i class="mark"></i>Duet</div><div class="row"><small>AI portraits · Adults only</small><button id="collection">Gallery</button><button id="help" onclick="document.querySelector('dialog').showModal()">How it works</button></div></header>
 <dialog aria-labelledby="guide"><h2 id="guide">How Duet works</h2>
 <p>Choose between AI portraits by tapping, swiping, or using the left and right arrow keys. Love gives your choice four times the usual weight.</p>
 <p>Select Refine on a top pick to compare it with 12 challengers. Your favourite stays on the left until you choose the challenger. Equal keeps your favourite.</p>
@@ -140,6 +149,11 @@ canvas{position:absolute;right:-1%;top:0;width:35%;height:88px;margin:0}
 <p id="stage"></p><progress id="generation" aria-label="Portraits generated"></progress>
 <p class="note">Comparisons open automatically as portraits become ready.</p></section>
 <p id="msg" role="alert"></p><button id="erase" hidden>Delete session & start over</button></main>
+<dialog id="saved" aria-labelledby="galleryTitle">
+<div class="spread"><h2 id="galleryTitle">My gallery</h2><form method="dialog"><button>Close</button></form></div>
+<p>Saved portraits stay here when you start over. Access is tied to this browser’s cookie.</p>
+<a id="download" href="/gallery.zip" download hidden>Download ZIP ↓</a>
+<p role="alert" id="galleryError"></p><div id="savedGrid"></div></dialog>
 <script>
 const art=document.getElementById('art').getContext('2d')
 art.globalCompositeOperation='multiply'
@@ -155,6 +169,52 @@ for(let side of [-1,1]){
 }
 const $=id=>document.getElementById(id)
 let state,busy=false,results=false,start
+const savedKeys=new Set()
+function saveButton(k){
+ return `<button class="save" data-key="${k}" onclick="savePortrait(this)" ${savedKeys.has(k)?'disabled':''}>${savedKeys.has(k)?'✓ Saved':'Save'}</button>`
+}
+async function refreshGallery(){
+ const response=await fetch('/gallery')
+ if(!response.ok)throw Error()
+ const keys=await response.json()
+ savedKeys.clear()
+ keys.forEach(k=>savedKeys.add(k))
+ $('collection').textContent='Gallery · '+keys.length
+ $('download').hidden=!keys.length
+ $('savedGrid').innerHTML=keys.map(k=>`<div><a href="/gallery/${k}" target="_blank" rel="noopener"><img loading="lazy" src="/gallery/${k}" alt="Saved portrait"></a><button onclick="removePortrait('${k}')">Remove</button></div>`).join('')||'<p>Use Save under a portrait to keep it here.</p>'
+ document.querySelectorAll('.save').forEach(button=>{
+   button.disabled=savedKeys.has(button.dataset.key)
+   button.textContent=button.disabled?'✓ Saved':'Save'
+ })
+}
+const galleryReady=refreshGallery().catch(()=>{$('msg').textContent='Gallery unavailable. Reload to try again.'})
+async function savePortrait(button){
+ button.disabled=true
+ const token=state.token
+ try{
+   await galleryReady
+   const response=await fetch('/gallery/'+button.dataset.key,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token})})
+   if(!response.ok)throw Error()
+   await refreshGallery()
+ }catch{
+   button.disabled=false
+   $('msg').textContent='Could not confirm save. Check cookies and reopen Gallery.'
+ }
+}
+async function removePortrait(key){
+ if(!confirm('Remove this saved copy from your gallery?'))return
+ try{
+   const response=await fetch('/gallery/'+key,{method:'DELETE'})
+   if(!response.ok)throw Error()
+   await refreshGallery()
+ }catch{$('galleryError').textContent='Could not confirm removal. Reopen Gallery to check.'}
+}
+$('collection').onclick=async()=>{
+ $('saved').showModal()
+ $('galleryError').textContent=''
+ await galleryReady
+ refreshGallery().catch(()=>{$('galleryError').textContent='Could not load gallery.'})
+}
 let timer
 function progress(){
  const bar=$('generation')
@@ -208,7 +268,7 @@ async function send(data,poll=false){
 function background(){
  $('background').textContent=state.running?'Generating · '+state.done+' of '+state.target:''
 }
-function vote(action){if(state&&!state.legacy&&!results&&!state.waiting&&state.pair.length&&!document.querySelector('dialog').open)send({token:state.token,round:state.round,batch:state.batch,action})}
+function vote(action){if(state&&!state.legacy&&!results&&!state.waiting&&state.pair.length&&!document.querySelector('dialog[open]'))send({token:state.token,round:state.round,batch:state.batch,action})}
 function render(){
  $('work').hidden=true
  background()
@@ -221,7 +281,7 @@ function render(){
  $('neither').hidden=duel
  $('hint').textContent=show&&state.best.length?'Refine a portrait to keep it as your favourite and compare it with 12 challengers.':''
  $('history').hidden=!state.winners.length
- $('past').innerHTML=state.winners.map((k,i)=>`<a href="/image/${state.archive}/${k}" target="_blank" rel="noopener"><img alt="Favourite from generation ${i+1}" src="/image/${state.archive}/${k}">Gen ${i+1}</a>`).join('')
+ $('past').innerHTML=state.winners.map((k,i)=>`<div><a href="/image/${state.archive}/${k}" target="_blank" rel="noopener"><img alt="Favourite from generation ${i+1}" src="/image/${state.archive}/${k}">Gen ${i+1}</a>${saveButton(k)}</div>`).join('')
  $('count').textContent='Generation '+(state.winners.length+1)+' · '+state.round+' of '+state.total+' comparisons'+(done?' · Set complete':'')
  $('bar').max=state.total;$('bar').value=state.round
  $('compare').hidden=show;$('toggle').hidden=done||(!show&&!state.best.length)
@@ -230,9 +290,9 @@ function render(){
    const side=i?'right':'left'
    const label=duel?(i?'Challenger':'Favourite'):(i?'Choose →':'← Choose')
    return `<div><button class="pick" onclick="vote('${side}')"><img draggable="false" alt="${side} portrait" src="/image/${state.batch}/${k}"><span>${label}</span></button>
-   <button class="love" aria-label="Love ${side} portrait, four times weight" onclick="vote('love_${side}')"><b>♥</b> Love</button></div>`
+   <button class="love" aria-label="Love ${side} portrait, four times weight" onclick="vote('love_${side}')"><b>♥</b> Love</button>${saveButton(k)}</div>`
  }).join('')
- $('gallery').innerHTML=show?(state.best.map(k=>`<button ${state.running?"disabled":""} onclick="send({token:state.token,action:'refine',key:'${k}'})"><img alt="Preferred portrait" src="/image/${state.batch}/${k}"><span>${k===state.champion?'★ Favourite · ':''}${state.running?"Generating…":"Refine →"}</span></button>`).join('')||'<p>No clear preference yet.</p>'):''
+ $('gallery').innerHTML=show?(state.best.map(k=>`<div><button ${state.running?"disabled":""} onclick="send({token:state.token,action:'refine',key:'${k}'})"><img alt="Preferred portrait" src="/image/${state.batch}/${k}"><span>${k===state.champion?'★ Favourite · ':''}${state.running?"Generating…":"Refine →"}</span></button>${saveButton(k)}</div>`).join('')||'<p>No clear preference yet.</p>'):''
 }
 $('setup').oninput=()=>{
  const fields=$('setup').elements
@@ -246,6 +306,6 @@ $('setup').onsubmit=e=>{
 $('pair').ontouchstart=e=>start=e.touches[0]
 $('pair').ontouchend=e=>{if(!start)return;const end=e.changedTouches[0],dx=end.clientX-start.clientX,dy=end.clientY-start.clientY;start=null;if(Math.abs(dx)>50&&Math.abs(dx)>Math.abs(dy)*1.3){e.preventDefault();vote(dx>0?'right':'left')}}
 document.onkeydown=e=>{if(['ArrowLeft','ArrowRight'].includes(e.key))vote(e.key==='ArrowLeft'?'left':'right')}
-$('erase').onclick=()=>{if(!busy&&confirm('Stop generation and delete this session, including all its portraits and favourites?'))send({token:state.token,action:'delete'})}
+$('erase').onclick=()=>{if(!busy&&confirm('Stop generation and delete this session, including its portraits and favourites? Saved gallery copies will remain.'))send({token:state.token,action:'delete'})}
 if(localStorage.duet){$('setup').hidden=true;$('work').hidden=false;send({token:localStorage.duet})}
 </script></body></html>
