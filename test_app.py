@@ -26,6 +26,21 @@ for i in range(int(arg('--count'))):
 """
 
 class Test(unittest.TestCase):
+    def test_screen_class_index(self):
+        from safety import Screen
+        from unittest.mock import MagicMock, patch
+        transformers=MagicMock()
+        model=transformers.AutoModelForImageClassification.from_pretrained.return_value.eval.return_value
+        image=MagicMock(size=(512,640))
+        with patch.dict('sys.modules',{'transformers':transformers}):
+            for value in ('1',1):
+                model.config.label2id={'nsfw':value}
+                screen=Screen()
+                for probability,expected in [(.01,True),(.8,False)]:
+                    model.return_value.logits.softmax.return_value=np.array(
+                        [[.99,.01],[1-probability,probability]])
+                    self.assertEqual(screen.accepts(image),expected)
+
     def test_content_gate(self):
         from safety import passes
         from portraits import available

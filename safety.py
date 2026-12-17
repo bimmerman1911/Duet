@@ -13,7 +13,7 @@ class Screen:
         self.processor=AutoImageProcessor.from_pretrained(MODEL)
         self.model=AutoModelForImageClassification.from_pretrained(
             MODEL, use_safetensors=True).eval()
-        self.index=self.model.config.label2id['nsfw']
+        self.index=int(self.model.config.label2id['nsfw'])
 
     def accepts(self,image):
         if image.getbbox() is None:
