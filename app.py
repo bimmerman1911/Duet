@@ -83,6 +83,8 @@ def promote(token,s):
     return True
 
 def finish(token):
+    if refine.jobs.get(token,{}).get('stopping'):
+        return
     row=db.execute('SELECT body FROM sessions WHERE token=?',(token,)).fetchone()
     if row:
         s=json.loads(row[0])
@@ -121,9 +123,11 @@ async def play(d:dict):
             raise HTTPException(404,'New session required')
     job=refine.jobs.get(token,{})
     running=job.get('running',False)
+    if job.get('stopping') and action!='delete':
+        raise HTTPException(409,'Deleting session.')
     if action=='delete':
         if running:
-            raise HTTPException(409,'Wait for generation to finish before deleting.')
+            await refine.stop(job)
         clear(s['batch'])
         clear(s.get('pending'))
         clear(s.get('archive'))

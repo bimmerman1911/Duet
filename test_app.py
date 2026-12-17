@@ -14,7 +14,8 @@ if '--from-pick' in sys.argv:
     assert (Path(os.environ['DUET_INPUT'])/(arg('--from-pick')+'.jpg')).exists()
     if Path('fail').exists(): sys.exit(1)
 else:
-    assert arg('--age')=='32' and arg('--max-age')=='42' and arg('--gender')=='women'
+    assert arg('--age')=='32' and arg('--max-age')=='42'
+    Path('received').write_text(arg('--gender'))
 print('GENERATING')
 for i in range(int(arg('--count'))):
     f=root/(uuid.uuid4().hex+'.json')
@@ -60,6 +61,17 @@ class Test(unittest.TestCase):
                         self.assertEqual(r.status_code,200,r.text)
                         return r.json()
                     opts=dict(low=32,high=42,gender='women')
+                    for gender in ('men','both','women'):
+                        session=post(**dict(opts,gender=gender))
+                        for _ in range(150):
+                            if list((app.root/session['batch']).glob('*.json')):
+                                break
+                            time.sleep(.02)
+                        self.assertEqual(Path('received').read_text(),gender)
+                        post(token=session['token'],action='delete')
+                        self.assertFalse((app.root/session['batch']).exists())
+                        self.assertFalse(app.refine.busy())
+                        self.assertEqual(c.post('/play',json={'token':session['token']}).status_code,404)
                     r=post(**opts)
                     self.assertTrue(r['waiting'])
                     token=r['token']
@@ -114,7 +126,12 @@ class Test(unittest.TestCase):
                     self.assertEqual(r['winners'],[args['key'],champ])
                     self.assertEqual(r['pair'][0],champ)
                     self.assertEqual(c.get('/image/'+archive+'/'+args['key']).status_code,200)
+                    Path('pause').touch()
+                    pending=post(token=token,action='refine',key=r['champion'])
+                    self.assertTrue(pending['waiting'])
                     post(token=token,action='delete')
+                    self.assertFalse(app.refine.busy())
+                    self.assertEqual(list(app.root.iterdir()),[app.root/other['batch']])
                     self.assertFalse((app.root/archive).exists())
                     self.assertFalse((app.root/r['batch']).exists())
                     self.assertTrue((app.root/other['batch']).exists())

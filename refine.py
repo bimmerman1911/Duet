@@ -14,6 +14,9 @@ async def worker(job, args, env):
         proc = await asyncio.create_subprocess_exec(
             sys.executable, '-u', 'generate.py', *args, env=env,
             stdout=asyncio.subprocess.PIPE)
+        job['process']=proc
+        if job.get('stopping'):
+            proc.kill()
         async for line in proc.stdout:
             if line.strip() == b'GENERATING':
                 job['stage'] = 'Generating portraits'
@@ -40,6 +43,17 @@ def start(token, batch, s, source=None):
         args += ['--gender',s['gender'],'--age',str(s['low']),'--max-age',str(s['high']),'--count','30']
     job=jobs[token]=dict(running=True,stage='Loading models')
     job['task']=asyncio.create_task(worker(job,args,env))
+
+async def stop(job):
+    # A delete may arrive while create_subprocess_exec is still starting.
+    job['stopping']=True
+    proc=job.get('process')
+    if proc and proc.returncode is None:
+        try:
+            proc.kill()
+        except ProcessLookupError:
+            pass
+    await asyncio.shield(job['task'])
 
 def busy():
     return any(j['running'] for j in jobs.values())

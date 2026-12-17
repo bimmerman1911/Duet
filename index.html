@@ -34,7 +34,7 @@ canvas{display:block;width:100%;aspect-ratio:2/1;margin:24px 0 0 -4%}
 .panel,dialog{border:1px solid #e7e7e4;background:white;border-radius:30px;padding:clamp(22px,3vw,42px);box-shadow:0 12px 48px #23234708,0 2px 6px #23234704}
 fieldset{padding:0;margin:0 0 28px;border:none;min-width:0}
 legend,.field{display:block;font-weight:600;margin-bottom:12px;padding:0}
-.options{display:flex;gap:6px;padding:5px;border-radius:17px;background:#f1f1f5}
+#gender{display:block;width:100%;margin-bottom:24px;padding:14px;border:1px solid var(--blue);border-radius:14px;color:var(--blue);background:#f2f3ff;font:600 16px system-ui;cursor:pointer}
 .option{position:relative;text-align:center;flex:1;padding:11px 3px;border-radius:13px;font-size:15px;font-weight:550;color:var(--muted);border:1px solid transparent}
 .option input{position:absolute;opacity:0;width:1px;height:1px}
 .option:has(:checked){background:white;box-shadow:0 2px 5px #25253916;color:var(--blue)}
@@ -112,11 +112,12 @@ canvas{position:absolute;right:-1%;top:0;width:35%;height:88px;margin:0}
 <div class="intro"><h1>Discover<br><em>your type.</em></h1><p>Choose between two portraits at a time. Duet learns what catches your eye.</p>
 <canvas id="art" width="1160" height="580" aria-hidden="true"></canvas></div>
 <div class="panel">
-<fieldset><legend>Show me</legend><div class="options">
-<label class="option"><input type="radio" name="gender" value="both" checked>Everyone</label>
-<label class="option"><input type="radio" name="gender" value="women">Women</label>
-<label class="option"><input type="radio" name="gender" value="men">Men</label>
-</div></fieldset>
+<label class="field" for="gender">Show me</label>
+<select id="gender" name="gender">
+<option value="both">Everyone</option>
+<option value="women">Women</option>
+<option value="men">Men</option>
+</select>
 <div class="field">Age range</div>
 <div class="ages"><label>From <input name="low" type="number" min="25" max="80" required value="25"></label>–<label>To <input name="high" type="number" min="25" max="80" required value="80"></label></div>
 <fieldset><legend>Portrait quality</legend><div class="quality">
@@ -160,11 +161,13 @@ function progress(){
  if(state.stage==='Loading models')bar.removeAttribute('value')
  else bar.value=state.done
  $('work').hidden=false
- $('game').hidden=$('setup').hidden=$('erase').hidden=true
+ $('game').hidden=$('setup').hidden=true
+ $('erase').hidden=false
 }
 async function send(data,poll=false){
  if(busy&&!poll)return
  if(!poll){busy=true;$('begin').disabled=true}
+ if(data.action==='delete'){$('erase').disabled=true;$('erase').textContent='Deleting session…'}
  clearTimeout(timer)
  const before=state
  if(!poll)$('msg').textContent=''
@@ -185,6 +188,7 @@ async function send(data,poll=false){
  }catch(e){$('msg').textContent=e.message;if(!state){$('work').hidden=true;$('setup').hidden=false}}
  finally{
    if(!poll){busy=false;$('begin').disabled=false}
+   if(data.action==='delete'){$('erase').disabled=false;$('erase').textContent='Delete session & start over'}
    if(state?.running&&!busy){
      clearTimeout(timer)
      timer=setTimeout(()=>send({token:state.token},true),850)
@@ -198,7 +202,7 @@ function vote(action){if(state&&!results&&!state.waiting&&state.pair.length&&!do
 function render(){
  $('work').hidden=true
  background()
- $('erase').disabled=state.running
+ $('erase').disabled=false
  const done=!state.pair.length,show=done||results
  $('setup').hidden=true;$('game').hidden=false;$('erase').hidden=false
  $('heading').textContent=show?'Your top picks':'Which do you prefer?'
@@ -225,10 +229,10 @@ $('setup').oninput=()=>{
  fields.high.setCustomValidity(+fields.low.value>+fields.high.value?'Choose an end age at least as high as the start age.':'')
  $('download').textContent=fields.quality.value==='photo'?'Photo downloads several GB on first use.':'Fast uses SD-Turbo. First use downloads model files.'
 }
-$('setup').onsubmit=e=>{e.preventDefault();send(Object.fromEntries(new FormData(e.target)))}
+$('setup').onsubmit=e=>{e.preventDefault();send({...Object.fromEntries(new FormData(e.target)),gender:$('gender').value})}
 $('pair').ontouchstart=e=>start=e.touches[0]
 $('pair').ontouchend=e=>{if(!start)return;const end=e.changedTouches[0],dx=end.clientX-start.clientX,dy=end.clientY-start.clientY;start=null;if(Math.abs(dx)>50&&Math.abs(dx)>Math.abs(dy)*1.3){e.preventDefault();vote(dx>0?'right':'left')}}
 document.onkeydown=e=>{if(['ArrowLeft','ArrowRight'].includes(e.key))vote(e.key==='ArrowLeft'?'left':'right')}
-$('erase').onclick=()=>{if(confirm('Delete all portraits and choices in this session?'))send({token:localStorage.getItem('duet'),action:'delete'})}
+$('erase').onclick=()=>{if(!busy&&confirm('Stop generation and delete this session, including all its portraits and favourites?'))send({token:state.token,action:'delete'})}
 if(localStorage.duet){$('setup').hidden=true;$('work').hidden=false;send({token:localStorage.duet})}
 </script></body></html>
