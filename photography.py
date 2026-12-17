@@ -15,13 +15,32 @@ OPTIONS = [
     'eye contact|slight head tilt|gentle three-quarter angle|looking just past camera'
 ]
 
-def direction(seed, index, gender, age):
+def inherited_traits(prompt, seed, slot, streak):
+    """Reuse only named visual traits. Never reuse pixels or camera settings."""
+    interval = 3 if streak == 0 else 2 if streak == 1 else 0
+    if not interval or slot % interval == 1:
+        return {}
+    fields = {item.strip() for item in prompt.split(',')}
+    traits = {}
+    for j in range(4):
+        for value in OPTIONS[j].split('|'):
+            if value in fields:
+                traits[j] = value
+    for field in fields:
+        for color in OPTIONS[4].split('|'):
+            if field.startswith(color+' ') and field[len(color)+1:] in OPTIONS[5].split('|'):
+                traits[4], traits[5] = color, field[len(color)+1:]
+    rng=random.Random(f'{seed}-{slot}-inherit')
+    count=min(len(traits), 2 if streak else 2+slot%2)
+    return {j:traits[j] for j in rng.sample(list(traits),count)}
+
+def direction(seed, index, gender, age, inherited=None):
     parts=[]
     for j, choices in enumerate(OPTIONS):
         values=choices.split('|')
         cycle,pos=divmod(index,len(values))
         random.Random(f'{seed}-{j}-{cycle}').shuffle(values)
-        parts.append(values[pos])
+        parts.append((inherited or {}).get(j,values[pos]))
     shape,skin,eyes,nose,color,hair,mood,scene,clothes,detail,pose=parts
     subject='woman' if gender=='women' else 'man'
     if gender=='men':

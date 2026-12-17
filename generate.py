@@ -1,7 +1,7 @@
 from safety import Screen, VERSION
 """Produce local synthetic portraits and visual embeddings."""
 from portraits import available
-from photography import direction, load_pipeline, settings
+from photography import direction, inherited_traits, load_pipeline, settings
 import os
 import argparse, json, time, uuid
 from pathlib import Path
@@ -31,21 +31,21 @@ def main():
     p.add_argument('--from-pick',help='Portrait ID to refine')
     p.add_argument('--max-age',type=int,choices=range(25,81))
     p.add_argument('--quality',choices=['fast','photo'],default='photo')
-    p.add_argument('--generation',type=int,default=1)
+    p.add_argument('--streak',type=int,default=0)
     a=p.parse_args()
     if a.max_age and a.max_age<a.age:
         p.error('Invalid age range')
-    base=None
+    meta=None
     if a.from_pick:
         if len(a.from_pick)!=32 or not a.from_pick.isalnum():
             p.error('Invalid ID')
         path=Path(os.getenv('DUET_INPUT','data'))/a.from_pick
         if not available(path):
             p.error('Portrait unavailable')
-        from PIL import Image
-        base=Image.open(path.with_suffix('.jpg')).convert('RGB')
         meta=json.loads(path.with_suffix('.json').read_text())
-        a.age,a.gender=meta['age'],meta['gender']
+        a.gender=meta['gender']
+        if a.max_age is None:
+            a.age=meta['age']
     import torch
     import random
     from transformers import CLIPModel, CLIPProcessor
@@ -58,16 +58,13 @@ def main():
     encoder=CLIPModel.from_pretrained(model,use_safetensors=True).eval()
     processor=CLIPProcessor.from_pretrained(model)
     pipe=load_pipeline(a.quality,a.device).to(a.device)
-    original=pipe
-    if base is not None:
-        from diffusers import AutoPipelineForImage2Image
-        pipe=AutoPipelineForImage2Image.from_pipe(pipe)
     pipe.enable_attention_slicing()
     root=Path(os.getenv('DUET_OUTPUT','data'))
     root.mkdir(exist_ok=True)
     print('GENERATING',flush=True)
     with torch.inference_mode():
         labels=text_vectors(processor,encoder)
+        previous=[torch.tensor(meta["features"])] if meta else []
         i=0
         # Keep the requested slot until it passes. Bound GPU work on bad batches.
         for attempt in range(a.count*4):
@@ -77,19 +74,14 @@ def main():
             rng=random.Random(seed)
             age=rng.randint(a.age,a.max_age or a.age)
             g=['women','men'][i%2] if a.gender=='both' else a.gender
-            prompt=direction(a.seed,attempt,g,age)
+            traits=inherited_traits(meta.get('prompt',''),a.seed,i,a.streak) if meta else {}
+            prompt=direction(a.seed,attempt,g,age,traits)
             t=time.perf_counter()
-            explore=base is not None and i in (4,10)
-            options=settings(a.quality,None if explore else base)
+            options=settings(a.quality,None)
             if a.quality=='photo':
                 options['negative_prompt'] += ', bare chest, exposed breasts, cleavage, topless, lingerie, swimwear, shirtless, suggestive pose, low neckline'
                 options['negative_prompt'] += ', woman, female portrait' if g=='men' else ', man, male portrait'
-            if base is not None and not explore:
-                options['strength']=max(.33,.61-.055*(a.generation-1))
-                if a.quality=='fast':
-                    options['num_inference_steps']=6
-            render=original if explore else pipe
-            img=render(prompt,**options,
+            img=pipe(prompt,**options,
                      generator=torch.Generator(device='cpu').manual_seed(seed)).images[0]
             print(seed,round(time.perf_counter()-t,3),'seconds',flush=True)
             if not screen.accepts(img):
@@ -104,6 +96,11 @@ def main():
             if not matches(g,*scores):
                 print('Retrying uncertain portrait',i+1,flush=True)
                 continue
+            if meta:
+                if any(float(vec @ other) >= .96 for other in previous):
+                    print('Retrying visually similar challenger',i+1,flush=True)
+                    continue
+                previous.append(vec.clone())
             key=uuid.uuid4().hex
             img.save(root/(key+'.jpg'),quality=94)
             record=dict(screen=VERSION,id=key,quality=a.quality,prompt=prompt,age=age,gender=g,seed=seed,features=(vec/vec.norm()).tolist())

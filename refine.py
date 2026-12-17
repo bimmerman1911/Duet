@@ -40,7 +40,13 @@ def start(token, batch, s, source=None):
     env=dict(os.environ, DUET_OUTPUT=str(folder), DUET_INPUT=str(ROOT/s['batch']))
     args=['--quality',s.get('quality','fast'),'--seed',str(secrets.randbits(32)),'--device',os.getenv('DUET_DEVICE','xpu')]
     if source:
-        args += ['--generation',str(1+len(s.get('winners',[]))),'--from-pick',source,'--count','12']
+        streak=0
+        for winner in reversed(s.get('winners',[])):
+            if source!=winner:
+                break
+            streak+=1
+        args += ['--streak',str(streak),'--from-pick',source,'--count','12',
+                 '--age',str(s['low']),'--max-age',str(s['high'])]
     else:
         args += ['--gender',s['gender'],'--age',str(s['low']),'--max-age',str(s['high']),'--count','30']
     job=jobs[token]=dict(running=True,stage='Loading models')

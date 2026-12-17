@@ -62,6 +62,18 @@ class Test(unittest.TestCase):
             self.assertEqual(matches(gender,.27,.22),gender=='men')
             self.assertEqual(matches(gender,.22,.27),gender=='women')
 
+    def test_exploration(self):
+        from photography import direction,inherited_traits
+        prompt=direction(21,0,'women',35)
+        for streak,expected in enumerate([8,6,0]):
+            traits=[inherited_traits(prompt,74,i,streak) for i in range(12)]
+            self.assertEqual(sum(bool(t) for t in traits),expected)
+            self.assertTrue(all(len(t)<=3 for t in traits))
+            for i,t in enumerate(traits):
+                challenger=direction(74,i,'women',35,t)
+                self.assertTrue(all(v in prompt and v in challenger for v in t.values()))
+        self.assertEqual(inherited_traits('',42,0,0),{})
+
     def test_preference(self):
         _,best=rank(np.eye(4),[(0,1,'left'),(2,3,'tie')],np.random.default_rng())
         self.assertEqual(best,[0])
