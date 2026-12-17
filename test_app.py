@@ -1,0 +1,40 @@
+import os,tempfile,unittest,json
+from pathlib import Path
+from fastapi.testclient import TestClient
+from engine import rank
+import numpy as np
+
+class Test(unittest.TestCase):
+    def test_preference(self):
+        _,best=rank(np.eye(4),[(0,1,'left'),(2,3,'tie')],np.random.default_rng())
+        self.assertEqual(best,[0])
+    def test_flow(self):
+        old=os.getcwd()
+        with tempfile.TemporaryDirectory() as tmp:
+            os.chdir(tmp)
+            try:
+                import app
+                c=TestClient(app.app)
+                for i in range(24):
+                    f=Path('data')/('%032d.json'%i)
+                    f.write_text(json.dumps(dict(gender='women',age=35,features=np.eye(24)[i].tolist())))
+                    f.with_suffix('.ok').touch()
+                def post(**d):
+                    return c.post('/play',json=d)
+                self.assertEqual(post(gender='men').status_code,400)
+                r=post(gender='women').json()
+                token=r['token']
+                seen=set()
+                for i in range(12):
+                    self.assertFalse(seen.intersection(r['pair']))
+                    seen.update(r['pair'])
+                    self.assertEqual(post(token=token).json(),r)
+                    r=post(token=token,action=['left','right','tie','neither'][i%4],round=i).json()
+                    self.assertEqual(post(token=token,action='left',round=i).status_code,409)
+                self.assertEqual(len(seen),24)
+                self.assertTrue(r['best'])
+                post(token=token,action='delete')
+                self.assertEqual(post(token=token).status_code,404)
+                app.db.close()
+            finally:
+                os.chdir(old)

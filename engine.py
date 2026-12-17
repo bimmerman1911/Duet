@@ -1,0 +1,48 @@
+"""Finite-pool Bayesian preference search with a logistic Laplace approximation."""
+import numpy as np
+from scipy.special import expit
+from scipy.spatial.distance import cdist
+
+def rank(features, history, rng):
+    x = np.asarray(features, float)
+    n = len(x)
+    seen, wins, rejected, rows, targets = set(), set(), set(), [], []
+    for a,b,v in history:
+        seen.update((a,b))
+        if v == 'neither':
+            rejected.update((a,b))
+            continue
+        row = np.zeros(n)
+        row[a], row[b] = 1,-1
+        rows.append(row)
+        targets.append({'left':1,'right':0,'tie':.5}[v])
+        if v != 'tie':
+            wins.add(a if v=='left' else b)
+    # GP prior over portraits. Diagonal captures individual differences.
+    K = np.exp(-cdist(x,x,'sqeuclidean')/1.2) + .25*np.eye(n)
+    mean, cov = np.zeros(n), K
+    if rows:
+        D = np.array(rows)
+        KD = K @ D.T
+        for _ in range(8):
+            f = D @ mean
+            p = expit(f)
+            w = np.maximum(p*(1-p),1e-6)
+            A = D@KD + np.diag(1/w)
+            mean = KD @ np.linalg.solve(A, f+(targets-p)/w)
+        cov = K - KD @ np.linalg.solve(A,KD.T)
+    best = sorted(wins-rejected,key=lambda i:-mean[i])
+    free = sorted(set(range(n))-seen)
+    if len(free)<2:
+        return [], best
+    if len(history)<5:
+        # Maximin coverage across the opening rounds
+        def far(ids):
+            return max(free,key=lambda i:min(1-K[i,j] for j in ids))
+        a = far(seen) if seen else int(rng.choice(free))
+        b = far(seen|{a})
+    else:
+        a = max(free,key=lambda i:mean[i])
+        b = max((i for i in free if i!=a),key=lambda i:
+                mean[i]+1.4*np.sqrt(max(0,cov[i,i]+cov[a,a]-2*cov[i,a])))
+    return ([a,b] if rng.random()<.5 else [b,a]), best
