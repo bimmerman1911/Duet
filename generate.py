@@ -1,4 +1,5 @@
-"""Produce a local review queue of synthetic portraits and visual embeddings."""
+"""Produce local synthetic portraits and visual embeddings."""
+from portraits import available
 import argparse, json, time, uuid
 from pathlib import Path
 
@@ -9,15 +10,15 @@ def main():
     p.add_argument('--gender',choices=['women','men','both'],default='both')
     p.add_argument('--age',type=int,default=35,choices=range(25,81))
     p.add_argument('--seed',type=int,default=42)
-    p.add_argument('--from-pick',help='Approved portrait ID to refine')
+    p.add_argument('--from-pick',help='Portrait ID to refine')
     a=p.parse_args()
     base=None
     if a.from_pick:
         if len(a.from_pick)!=32 or not a.from_pick.isalnum():
             p.error('Invalid ID')
         path=Path('data')/a.from_pick
-        if not path.with_suffix('.ok').exists():
-            p.error('Pick must be approved')
+        if not available(path):
+            p.error('Portrait unavailable')
         from PIL import Image
         base=Image.open(path.with_suffix('.jpg')).convert('RGB')
         meta=json.loads(path.with_suffix('.json').read_text())
@@ -63,6 +64,8 @@ def main():
             key=uuid.uuid4().hex
             img.save(root/(key+'.jpg'),quality=94)
             record=dict(id=key,age=a.age,gender=g,seed=seed,features=(vec/vec.norm()).tolist())
-            (root/(key+'.json')).write_text(json.dumps(record))
+            tmp=root/(key+'.tmp')
+            tmp.write_text(json.dumps(record))
+            tmp.replace(root/(key+'.json'))
 if __name__=='__main__':
     main()

@@ -18,7 +18,13 @@ class Test(unittest.TestCase):
                 for i in range(24):
                     f=Path('data')/('%032d.json'%i)
                     f.write_text(json.dumps(dict(gender='women',age=35,features=np.eye(24)[i].tolist())))
-                    f.with_suffix('.ok').touch()
+                    f.with_suffix('.jpg').write_bytes(b'fixture')
+                key=f.stem
+                assert c.get('/image/'+key).status_code==200
+                f.with_suffix('.skip').touch()
+                self.assertEqual(c.get('/image/'+key).status_code,404)
+                self.assertNotIn(key,app.catalog())
+                f.with_suffix('.skip').unlink()
                 def post(**d):
                     return c.post('/play',json=d)
                 self.assertEqual(post(gender='men').status_code,400)

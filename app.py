@@ -4,6 +4,7 @@ import numpy as np
 from fastapi import FastAPI,HTTPException
 from fastapi.responses import FileResponse
 from engine import rank
+from portraits import available
 
 app=FastAPI()
 root=Path('data')
@@ -13,7 +14,7 @@ db.execute('CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, body TE
 rng=np.random.default_rng()
 
 def catalog():
-    return {f.stem:json.loads(f.read_text()) for f in root.glob('*.json') if f.with_suffix('.ok').exists()}
+    return {f.stem:json.loads(f.read_text()) for f in root.glob('*.json') if available(f)}
 
 @app.get('/')
 async def home():
@@ -21,7 +22,7 @@ async def home():
 
 @app.get('/image/{key}')
 async def image(key:str):
-    if len(key)!=32 or not key.isalnum() or not (root/(key+'.ok')).exists():
+    if len(key)!=32 or not key.isalnum() or not available(root/key):
         raise HTTPException(404)
     return FileResponse(root/(key+'.jpg'),headers={'Cache-Control':'no-store'})
 
@@ -51,7 +52,7 @@ async def play(d:dict):
     rng.shuffle(extra)
     ids.extend(extra[:512-len(ids)])
     if len(ids)<2:
-        raise HTTPException(400,'Need two approved portraits in this range. See the generation and review steps in README.')
+        raise HTTPException(400,f'Only {len(ids)} matching portrait(s). Widen the filters or generate more.')
     action=d.get('action')
     if action in ('left','right','tie','neither'):
         if not s['pair'] or d.get('round')!=len(s['history']):
