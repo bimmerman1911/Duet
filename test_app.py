@@ -85,6 +85,18 @@ class Test(unittest.TestCase):
         _,best=rank(np.eye(4),[(0,1,'left'),(2,3,'love_left')],np.random.default_rng())
         self.assertEqual(best[0],2)
 
+    def test_build_mix(self):
+        from photography import BUILDS,build_for,direction
+        for seed in (1,42,99):
+            for start in (0,12):
+                self.assertCountEqual([build_for(seed,i) for i in range(start,start+12)],BUILDS)
+            for gender in ('men','women'):
+                for slot in range(12):
+                    for attempt in (slot,slot+5):
+                        text=direction(seed,attempt,gender,35,slot=slot)
+                        self.assertIn(build_for(seed,slot),text)
+                        self.assertIn('fully clothed',text)
+
     def test_photography(self):
         from photography import direction,settings
         prompts=[direction(42,i,'women',35) for i in range(30)]

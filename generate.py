@@ -78,7 +78,7 @@ def main():
             # Keep each requested mood through retries and alternate independently of gender.
             offset=i//(2*len(a.mood)) if a.mood and a.gender=='both' else 0
             mood=a.mood[(i+offset)%len(a.mood)] if a.mood else None
-            prompt=direction(a.seed,attempt,g,age,traits,mood)
+            prompt=direction(a.seed,attempt,g,age,traits,mood,slot=i)
             t=time.perf_counter()
             options=settings()
             options['negative_prompt'] += ', bare chest, exposed breasts, cleavage, topless, lingerie, swimwear, shirtless, suggestive pose, low neckline'

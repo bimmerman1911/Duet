@@ -45,7 +45,30 @@ MOODS = {
     'relaxed': ('easy smile', 'calm unposed expression'),
 }
 
-def direction(seed, index, gender, age, inherited=None, expression=None):
+# A shuffled mix for each 12 accepted portraits, including refinement batches.
+# These are art-direction choices, not estimates of population prevalence.
+BUILDS = (
+    'very thin build, lean cheeks',
+    'slim build, slender neck',
+    'slim build, lean face',
+    'medium build',
+    'average build',
+    'average build, soft features',
+    'medium build, rounded cheeks',
+    'stocky build',
+    'heavyset build, full cheeks',
+    'plus-size build, soft jawline',
+    'fat build, full face',
+    'very heavy build, full cheeks and neck',
+)
+
+def build_for(seed, slot):
+    cycle, position = divmod(slot, len(BUILDS))
+    mix = list(BUILDS)
+    random.Random(f'build-{seed}-{cycle}').shuffle(mix)
+    return mix[position]
+
+def direction(seed, index, gender, age, inherited=None, expression=None, slot=None):
     parts=[]
     for j, choices in enumerate(OPTIONS):
         values=choices.split('|')
@@ -53,14 +76,15 @@ def direction(seed, index, gender, age, inherited=None, expression=None):
         random.Random(f'{seed}-{j}-{cycle}').shuffle(values)
         parts.append((inherited or {}).get(j,values[pos]))
     shape,skin,eyes,nose,color,hair,mood,scene,clothes,detail,pose=parts
+    build=build_for(seed,index if slot is None else slot)
     if expression:
         mood=random.Random(seed+index).choice(MOODS[expression])
     subject='woman' if gender=='women' else 'man'
     if gender=='men':
         hair+=random.Random(seed+index).choice([', trimmed beard',', stubble',', clean shaven',''])
-    return (f'Unretouched candid snapshot of one {age} year old adult {subject}, '
+    return (f'Unretouched candid snapshot of one {age} year old adult {subject}, {build}, '
             f'bare face without makeup, natural skin texture, {detail}, '
-            f'tight face close-up, fully clothed in a {clothes}, {mood}, {scene}, '
+            f'fully clothed in a {clothes}, head and shoulders, {mood}, {scene}, '
             f'{shape}, {skin}, {eyes}, {nose}, {color} {hair}, {pose}')
 
 def load_pipeline(device):
