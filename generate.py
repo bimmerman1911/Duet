@@ -42,6 +42,7 @@ def main():
     pipe.enable_attention_slicing()
     root=Path('data')
     root.mkdir(exist_ok=True)
+    print('GENERATING',flush=True)
     with torch.inference_mode():
         for i in range(a.count):
             seed=a.seed+i
@@ -67,5 +68,6 @@ def main():
             tmp=root/(key+'.tmp')
             tmp.write_text(json.dumps(record))
             tmp.replace(root/(key+'.json'))
+            print('READY',key,flush=True)
 if __name__=='__main__':
     main()

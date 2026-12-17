@@ -1,3 +1,4 @@
+import refine
 import json,sqlite3,secrets,os
 from pathlib import Path
 import numpy as np
@@ -29,6 +30,13 @@ async def image(key:str):
 @app.post('/play')
 async def play(d:dict):
     token=d.get('token')
+    action=d.get('action')
+    if action=='status':
+        return refine.status(token)
+    if token and (refine.status(token) or {}).get('running'):
+        if action:
+            raise HTTPException(409,'Refinement in progress')
+        return dict(job=refine.status(token),token=token)
     pool=catalog()
     if token:
         row=db.execute('SELECT body FROM sessions WHERE token=?',(token,)).fetchone()
@@ -38,6 +46,7 @@ async def play(d:dict):
         if d.get('action')=='delete':
             with db:
                 db.execute('DELETE FROM sessions WHERE token=?',(token,))
+            refine.jobs.pop(token,None)
             return {}
     else:
         s=dict(history=[],ids=[],pair=[],low=int(d.get('low',25)),high=int(d.get('high',80)),gender=d.get('gender','both'))
@@ -47,10 +56,17 @@ async def play(d:dict):
     ids=s['ids']
     if any(k not in pool for k in ids):
         raise HTTPException(409,'Library changed. Start again.')
+    job=refine.jobs.get(token)
+    if job:
+        keys=[k for k in job['keys'] if k in pool]
+        ids.extend(k for k in keys if k not in ids)
+        if keys:
+            s['priority']=[ids.index(k) for k in keys]
+            s['pair']=[]
     known=set(ids)
     extra=[k for k,r in pool.items() if k not in known and s['low']<=r['age']<=s['high'] and s['gender'] in ('both',r['gender'])]
     rng.shuffle(extra)
-    ids.extend(extra[:512-len(ids)])
+    ids.extend(extra[:max(0,512-len(ids))])
     if len(ids)<2:
         raise HTTPException(400,f'Only {len(ids)} matching portrait(s). Widen the filters or generate more.')
     action=d.get('action')
@@ -59,9 +75,19 @@ async def play(d:dict):
             raise HTTPException(409,'Refresh to resume.')
         s['history'].append([*s['pair'],action])
         s['pair']=[]
-    pair,best=rank([pool[k]['features'] for k in ids],s['history'],rng)
+    pair,best=rank([pool[k]['features'] for k in ids],s['history'],rng,s.get('priority',[]))
     if not s['pair']:
         s['pair']=pair
     with db:
         db.execute('INSERT OR REPLACE INTO sessions VALUES (?,?)',(token,json.dumps(s)))
+    refine.jobs.pop(token,None)
+    if action=='refine':
+        key=d.get('key')
+        if key not in [ids[i] for i in best[:3]]:
+            raise HTTPException(400,'Choose a current top pick.')
+        if any(j['running'] for j in refine.jobs.values()):
+            raise HTTPException(409,'Generator busy. Try again shortly.')
+        if len(ids)+refine.COUNT>512:
+            raise HTTPException(409,'Session full. Start a new session.')
+        return dict(token=token,job=refine.start(token,key))
     return dict(token=token,round=len(s['history']),pair=[ids[i] for i in s['pair']],best=[ids[i] for i in best[:3]],total=len(ids)//2)

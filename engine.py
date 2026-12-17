@@ -3,7 +3,7 @@ import numpy as np
 from scipy.special import expit
 from scipy.spatial.distance import cdist
 
-def rank(features, history, rng):
+def rank(features, history, rng, priority=()):
     x = np.asarray(features, float)
     n = len(x)
     seen, wins, rejected, rows, targets = set(), set(), set(), [], []
@@ -33,6 +33,9 @@ def rank(features, history, rng):
         cov = K - KD @ np.linalg.solve(A,KD.T)
     best = sorted(wins-rejected,key=lambda i:-mean[i])
     free = sorted(set(range(n))-seen)
+    fresh = [i for i in free if i in priority]
+    if len(fresh)>=2:
+        free = fresh
     if len(free)<2:
         return [], best
     if len(history)<5:

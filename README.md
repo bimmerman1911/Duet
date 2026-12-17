@@ -22,6 +22,6 @@ Visit http://127.0.0.1:8000. Vary --age and use unique seed ranges for more vari
 ## How it works
 First five pairs maximize coverage in normalized CLIP image embeddings. Later rounds fit a Gaussian process with pairwise logistic likelihood via Laplace approximation. The challenger score rewards uncertainty relative to the predicted favourite. Equal is a half vote, neither skips both. Each matching picture appears once per session, up to 512 candidates. Top picks rank prior winners. CLIP can pick up unrelated cues such as background. This is exploratory, not a validated measure of attraction.
 
-Select Refine under a favourite to copy a terminal command for SD-Turbo image-to-image generation. Choose a new seed for additional batches. Refresh the browser to include new portraits. Outputs may drift from the reference.
+Select **Refine** on a top pick to generate 12 variations on the server. Progress counts completed files after model loading. Comparisons resume automatically with the new batch first. Keep the single server process running. Refreshing reconnects to an active job. Set DUET_DEVICE=cpu before launching for CPU inference. Only one batch runs at a time. Outputs may drift from the reference.
 
 Model terms and limitations apply separately. See https://huggingface.co/stabilityai/sd-turbo and https://huggingface.co/openai/clip-vit-base-patch32 before use. No model weights, user sessions or generated images belong in Git.

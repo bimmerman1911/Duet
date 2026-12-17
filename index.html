@@ -12,18 +12,48 @@
 <div id="compare"><div class="row" id="pair"></div><div class="row"><button onclick="vote('tie')">Equal</button><button onclick="vote('neither')">Neither</button></div>
 <p>Tap a portrait or swipe toward your choice.</p></div>
 <button id="toggle" onclick="results=!results;render()"></button><div class="row" id="gallery"></div></section>
+<section hidden id="work" aria-live="polite"><h1>Refining your pick</h1>
+<img id="source" style="width:144px;border-radius:20px;margin:auto" alt="Selected portrait">
+<p id="stage"></p><progress id="generation" aria-label="Portraits generated"></progress>
+<p>You can refresh this page without losing progress.</p></section>
 <p id="msg" role="alert"></p><button id="erase" hidden>Delete session & start over</button></main>
 <script>
 const $=id=>document.getElementById(id)
 let state,busy=false,results=false,start
+function progress(job){
+ $('setup').hidden=$('game').hidden=$('erase').hidden=true
+ $('work').hidden=false
+ $('source').src='/image/'+job.source
+ $('stage').textContent=job.stage+' · '+job.done+' of '+job.total
+ const bar=$('generation')
+ bar.max=job.total
+ if(job.stage==='Loading models')bar.removeAttribute('value')
+ else bar.value=job.done
+}
 async function send(data){
  if(busy)return
  busy=true;$('msg').textContent=''
  try{
  const r=await fetch('/play',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
- const res=await r.json()
+ let res=await r.json()
  if(!r.ok)throw Error(res.detail)
  if(data.action==='delete'){localStorage.removeItem('duet');location.reload();return}
+ if(res.job){
+   state=null;results=false
+   let job=res.job
+   while(job && job.running){
+     progress(job)
+     await new Promise(resolve=>setTimeout(resolve,750))
+     const poll=await fetch('/play',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:res.token,action:'status'})})
+     if(!poll.ok)throw Error('Connection interrupted. Refresh to reconnect.')
+     job=await poll.json()
+   }
+   const next=await fetch('/play',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:res.token})})
+   res=await next.json()
+   if(!next.ok)throw Error(res.detail)
+   if(job?.stage==='Failed')$('msg').textContent='Generation stopped. Check server output and retry Refine.'
+ }
+ $('work').hidden=true
  state=res;localStorage.setItem('duet',res.token);render()
  }catch(e){$('msg').textContent=e.message}
  finally{busy=false}
@@ -38,7 +68,7 @@ function render(){
  $('compare').hidden=show;$('toggle').hidden=done||(!show&&!state.best.length)
  $('toggle').textContent=show?'Keep comparing':'View top picks'
  $('pair').innerHTML=state.pair.map((k,i)=>'<button onclick="vote(\''+(i?'right':'left')+'\')"><img draggable="false" alt="" src="/image/'+k+'"><span>'+(i?'Right →':'← Left')+'</span></button>').join('')
- $('gallery').innerHTML=show?(state.best.map(k=>`<button onclick="prompt('Run this in your terminal','python generate.py --count 12 --from-pick ${k}')"><img alt="Preferred portrait" src="/image/${k}">Refine</button>`).join('')||'<p>No clear preference yet.</p>'):''
+ $('gallery').innerHTML=show?(state.best.map(k=>`<button onclick="send({token:state.token,action:'refine',key:'${k}'})"><img alt="Preferred portrait" src="/image/${k}">Refine</button>`).join('')||'<p>No clear preference yet.</p>'):''
 }
 $('setup').onsubmit=e=>{e.preventDefault();send(Object.fromEntries(new FormData(e.target)))}
 $('pair').ontouchstart=e=>start=e.touches[0].clientX

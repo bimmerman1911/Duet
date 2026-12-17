@@ -39,8 +39,39 @@ class Test(unittest.TestCase):
                     self.assertEqual(post(token=token,action='left',round=i).status_code,409)
                 self.assertEqual(len(seen),24)
                 self.assertTrue(r['best'])
-                post(token=token,action='delete')
-                self.assertEqual(post(token=token).status_code,404)
+                import time
+                Path('generate.py').write_text("""
+from pathlib import Path
+import json,time
+print('GENERATING')
+for i in range(24,36):
+    f=Path('data')/('%032d.json'%i)
+    f.with_suffix('.jpg').touch()
+    f.write_text(json.dumps(dict(gender='women',age=35,features=[0]*24)))
+    print('READY',f.stem,flush=True)
+    time.sleep(.04)
+""")
+                args=dict(token=token,action='refine',key=r['best'][0])
+                with TestClient(app.app) as c:
+                    self.assertTrue(post(**args).json()['job']['running'])
+                    self.assertEqual(post(**args).status_code,409)
+                    self.assertIn('job',post(token=token).json())
+                    counts=[]
+                    for _ in range(100):
+                        job=post(token=token,action='status').json()
+                        counts.append(job['done'])
+                        if not job['running']:
+                            break
+                        time.sleep(.03)
+                    self.assertEqual(job['stage'],'Complete')
+                    self.assertGreater(len(set(counts)),2)
+                    self.assertEqual(counts[-1],12)
+                    new=post(token=token).json()
+                    self.assertEqual(new['round'],12)
+                    self.assertEqual(len(new['pair']),2)
+                    self.assertFalse(seen.intersection(new['pair']))
+                    post(token=token,action='delete')
+                    self.assertEqual(post(token=token).status_code,404)
                 app.db.close()
             finally:
                 os.chdir(old)
