@@ -198,10 +198,10 @@ async def play(d:dict):
             raise HTTPException(409,'Generator busy or session missing.')
         try:
             low,high=int(d['low']),int(d['high'])
-            if not 25<=low<=high<=80 or d['gender'] not in ('women','men','both'):
+            if not 20<=low<=high<=80 or d['gender'] not in ('women','men','both'):
                 raise ValueError
         except (ValueError,TypeError,KeyError):
-            raise HTTPException(400,'Choose a valid gender and age range from 25 to 80.')
+            raise HTTPException(400,'Choose a valid gender and age range from 20 to 80.')
         moods=d.get('moods',[])
         if not isinstance(moods,list) or any(not isinstance(m,str) or m not in MOODS for m in moods):
             raise HTTPException(400,'Unknown portrait mood.')

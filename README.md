@@ -11,7 +11,7 @@ Install Intel compute drivers per https://docs.pytorch.org/docs/stable/notes/get
     python -m unittest
     bash start.sh
 
-Open http://127.0.0.1:8000. Select gender and target ages (25–80). The server generates 30 new portraits. Everyone alternates women and men. The first pair appears after two images finish. If you catch up, the next pair appears automatically. Model downloads on first use take several GB. Age and presentation are prompt targets, not verified demographics. To use the CPU run DUET_DEVICE=cpu bash start.sh.
+Open http://127.0.0.1:8000. Select gender and target ages (20–80). The server generates 30 new portraits. Everyone alternates women and men. The first pair appears after two images finish. If you catch up, the next pair appears automatically. Model downloads on first use take several GB. Age and presentation are prompt targets, not verified demographics. To use the CPU run DUET_DEVICE=cpu bash start.sh.
 
 One local server process and one generator at a time. No authentication or TLS. Keep private. Refresh to reconnect. Server restarts interrupt generation. Old shared-library sessions are retired and shared files under data/ are left untouched.
 
@@ -40,7 +40,7 @@ Additional model sources and terms:
 Duet screens each generated portrait before saving. CLIP compares the full image and central crop against paired text descriptions. Ambiguous or opposite matches trigger another seed for the same requested category, with a total budget of four attempts per requested image on average. This similarity check can misclassify appearances and bias the set of portraits. It does not establish identity or age. Existing sessions retain their previously generated images.
 
 ### Content screening and reset
-The generator requests tightly framed, fully clothed portraits. Before saving, it runs [Falconsai/nsfw_image_detection](https://huggingface.co/Falconsai/nsfw_image_detection) locally on CPU on both the full image and a lower crop. The first run downloads additional weights. Either score at or above 0.05, invalid scores or a blank image trigger rejection. A missing model stops generation. Screening is probabilistic and can miss inappropriate images or reject acceptable ones. Unscreened sessions require a reset.
+The generator requests waist-up, fully clothed portraits. Before saving, it runs [Falconsai/nsfw_image_detection](https://huggingface.co/Falconsai/nsfw_image_detection) locally on CPU on both the full image and a lower crop. The first run downloads additional weights. Either score at or above 0.05, invalid scores or a blank image trigger rejection. A missing model stops generation. Screening is probabilistic and can miss inappropriate images or reject acceptable ones. Unscreened sessions require a reset.
 
 Delete session & start over stops the worker and removes the current session’s batch, partial files, archive, database record and any orphan batches marked as belonging to it. Old shared-library files referenced by this session are removed only if no other session references them. Other sessions, unrelated standalone files, the database container and downloaded models remain.
 

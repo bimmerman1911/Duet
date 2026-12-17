@@ -15,7 +15,7 @@ if '--from-pick' in sys.argv:
     assert (Path(os.environ['DUET_INPUT'])/(arg('--from-pick')+'.jpg')).exists()
     if Path('fail').exists(): sys.exit(1)
 else:
-    assert arg('--age')=='32' and arg('--max-age')=='42'
+    assert arg('--age')=='20' and arg('--max-age')=='42'
     Path('received').write_text(arg('--gender'))
 print('GENERATING')
 for i in range(int(arg('--count'))):
@@ -86,8 +86,11 @@ class Test(unittest.TestCase):
         self.assertEqual(best[0],2)
 
     def test_build_mix(self):
-        from photography import BUILDS,build_for,direction
+        from photography import BUILD_GROUPS,BUILDS,build_for,direction
         for seed in (1,42,99):
+            for start in range(0,30,3):
+                trio={build_for(seed,i) for i in range(start,start+3)}
+                self.assertTrue(all(trio.intersection(group) for group in BUILD_GROUPS))
             for start in (0,12):
                 self.assertCountEqual([build_for(seed,i) for i in range(start,start+12)],BUILDS)
             for gender in ('men','women'):
@@ -95,6 +98,7 @@ class Test(unittest.TestCase):
                     for attempt in (slot,slot+5):
                         text=direction(seed,attempt,gender,35,slot=slot)
                         self.assertIn(build_for(seed,slot),text)
+                        self.assertIn('waist-up',text)
                         self.assertIn('fully clothed',text)
 
     def test_photography(self):
@@ -146,7 +150,8 @@ class Test(unittest.TestCase):
                     flat.touch()
                     post(token='flat',action='delete')
                     self.assertFalse(flat.exists())
-                    opts=dict(low=32,high=42,gender='women')
+                    opts=dict(low=20,high=42,gender='women')
+                    self.assertEqual(c.post('/play',json=dict(opts,low=19)).status_code,400)
                     for gender in ('men','both','women'):
                         session=post(**dict(opts,gender=gender))
                         for _ in range(150):

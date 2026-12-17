@@ -47,25 +47,30 @@ MOODS = {
 
 # A shuffled mix for each 12 accepted portraits, including refinement batches.
 # These are art-direction choices, not estimates of population prevalence.
-BUILDS = (
-    'very thin build, lean cheeks',
-    'slim build, slender neck',
-    'slim build, lean face',
-    'medium build',
-    'average build',
-    'average build, soft features',
-    'medium build, rounded cheeks',
-    'stocky build',
-    'heavyset build, full cheeks',
-    'plus-size build, soft jawline',
-    'fat build, full face',
-    'very heavy build, full cheeks and neck',
+BUILD_GROUPS = (
+    ('very skinny, narrow torso and thin arms',
+     'very thin, angular cheeks and slender neck',
+     'slim, narrow waist and lean arms',
+     'lean, small frame and thin shoulders'),
+    ('average build, straight waist',
+     'medium build, soft waistline',
+     'slightly overweight, rounded belly',
+     'stocky, broad torso and thick arms'),
+    ('fat, wide waist and large belly',
+     'heavyset, thick arms and full cheeks',
+     'very plus-size, broad waist and soft double chin',
+     'very fat, large round belly and thick upper arms'),
 )
+BUILDS = sum(BUILD_GROUPS, ())
 
 def build_for(seed, slot):
+    # Cover all three size ranges early, even when the user stops mid-batch.
     cycle, position = divmod(slot, len(BUILDS))
-    mix = list(BUILDS)
-    random.Random(f'build-{seed}-{cycle}').shuffle(mix)
+    rng = random.Random(f'build-{seed}-{cycle}')
+    groups = [rng.sample(group,len(group)) for group in BUILD_GROUPS]
+    mix = []
+    for trio in zip(*groups):
+        mix.extend(rng.sample(trio,len(trio)))
     return mix[position]
 
 def direction(seed, index, gender, age, inherited=None, expression=None, slot=None):
@@ -82,9 +87,9 @@ def direction(seed, index, gender, age, inherited=None, expression=None, slot=No
     subject='woman' if gender=='women' else 'man'
     if gender=='men':
         hair+=random.Random(seed+index).choice([', trimmed beard',', stubble',', clean shaven',''])
-    return (f'Unretouched candid snapshot of one {age} year old adult {subject}, {build}, '
-            f'bare face without makeup, natural skin texture, {detail}, '
-            f'fully clothed in a {clothes}, head and shoulders, {mood}, {scene}, '
+    return (f'Candid waist-up photo of one {age} year old adult {subject}, {build}, '
+            f'fully clothed in a {clothes}, waist and both arms visible, '
+            f'{mood}, {scene}, bare face without makeup, natural skin, {detail}, '
             f'{shape}, {skin}, {eyes}, {nose}, {color} {hair}, {pose}')
 
 def load_pipeline(device):
@@ -106,6 +111,6 @@ def load_pipeline(device):
 def settings():
     return dict(width=512, height=640, num_inference_steps=22, guidance_scale=5.5,
                 negative_prompt=('makeup, lipstick, eyeliner, mascara, false lashes, '
-                                 'fashion model, glamour photography, studio lighting, '
+                                 'tight close-up, fashion model, glamour photography, studio lighting, '
                                  'airbrushed, beauty filter, plastic skin, CGI, cartoon, '
                                  'blurry, group, watermark, child, teenager, nudity'))
