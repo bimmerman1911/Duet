@@ -37,13 +37,9 @@ Additional model sources and terms:
 - https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5
 
 ### Portrait matching
-Both quality modes screen each generated portrait before saving. CLIP compares the full image and central crop against paired text descriptions. Ambiguous or opposite matches trigger another seed for the same requested category, with a total budget of eight attempts per requested image on average. This similarity check can misclassify appearances and bias the set of portraits. It does not establish identity or age. Existing sessions retain their previously generated images.
+Both quality modes screen each generated portrait before saving. CLIP compares the full image and central crop against paired text descriptions. Ambiguous or opposite matches trigger another seed for the same requested category, with a total budget of four attempts per requested image on average. This similarity check can misclassify appearances and bias the set of portraits. It does not establish identity or age. Existing sessions retain their previously generated images.
 
 ### Content screening and reset
 The generator requests tightly framed, fully clothed portraits. Before saving, it runs [Falconsai/nsfw_image_detection](https://huggingface.co/Falconsai/nsfw_image_detection) locally on CPU on both the full image and a lower crop. The first run downloads additional weights. Either score at or above 0.05, invalid scores or a blank image trigger rejection. A missing model stops generation. Screening is probabilistic and can miss inappropriate images or reject acceptable ones. Unscreened sessions require a reset.
 
 Delete session & start over stops the worker and removes the current session’s batch, partial files, archive, database record and any orphan batches marked as belonging to it. Old shared-library files referenced by this session are removed only if no other session references them. Other sessions, unrelated standalone files, the database container and downloaded models remain.
-
-
-### Face-only update
-For existing virtual environments run .venv/bin/python -m pip install 'opencv-python-headless>=4.12,<5' and restart the server. Delete the old session when prompted. Old portraits are blocked, including favourites. Generation requires a single prominent face and a plausible eye pair. The saved frame ends at the lower edge of the detected face box. The original and final crop must both pass the content filter. Uncertain detections are discarded, which can slow generation and favour frontal views. Detection can still make mistakes.

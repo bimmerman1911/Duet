@@ -1,4 +1,4 @@
-from safety import Screen, VERSION, FaceCrop
+from safety import Screen, VERSION
 """Produce local synthetic portraits and visual embeddings."""
 from portraits import available
 from photography import direction, inherited_traits, load_pipeline, settings
@@ -54,7 +54,6 @@ def main():
             raise SystemExit('Intel XPU unavailable. Check drivers and PyTorch XPU installation.')
         print(torch.xpu.get_device_name(0))
     screen=Screen()
-    face_crop=FaceCrop()
     model='openai/clip-vit-base-patch32'
     encoder=CLIPModel.from_pretrained(model,use_safetensors=True).eval()
     processor=CLIPProcessor.from_pretrained(model)
@@ -68,7 +67,7 @@ def main():
         previous=[torch.tensor(meta["features"])] if meta else []
         i=0
         # Keep the requested slot until it passes. Bound GPU work on bad batches.
-        for attempt in range(a.count*8):
+        for attempt in range(a.count*4):
             if i==a.count:
                 break
             seed=a.seed+attempt
@@ -87,11 +86,6 @@ def main():
             print(seed,round(time.perf_counter()-t,3),'seconds',flush=True)
             if not screen.accepts(img):
                 print('Screened out portrait, retrying',i+1,flush=True)
-                continue
-            # The original frame never reaches disk, including during refinement.
-            img=face_crop(img)
-            if img is None or not screen.accepts(img):
-                print('No safe face crop, retrying',i+1,flush=True)
                 continue
             w,h=img.size
             crop=img.crop((w//6,h//8,5*w//6,h//8+2*w//3))
