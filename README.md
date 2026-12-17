@@ -22,3 +22,12 @@ Once generation finishes, choose Refine on a top pick for 12 variations. After t
 Initial comparisons maximize diversity among available CLIP embeddings. Later comparisons use a Gaussian process with pairwise logistic likelihood, approximate posterior and uncertainty bonus. Refined comparisons incorporate the saved preference direction. Results are exploratory.
 
 Model terms and limitations apply separately. See https://huggingface.co/stabilityai/sd-turbo and https://huggingface.co/openai/clip-vit-base-patch32 before use. No model weights, user sessions or generated images belong in Git.
+
+## Portrait quality
+
+New sessions default to Photo (Realistic Vision V6 B1, DPM++ Karras, 22 steps, 512×640). First use downloads several GB. Fast uses SD-Turbo at 4 steps and 512×512. Both modes rotate facial structure, hair, lighting, clothing, settings and expressions. Scoring uses a central crop to reduce background influence. Refinement inherits the session setting. Older sessions keep Turbo. For a terminal comparison use generate.py --quality photo or --quality fast with the same seed. No A750 throughput or visual quality guarantee.
+
+Additional model sources and terms:
+- https://huggingface.co/SG161222/Realistic_Vision_V6.0_B1_noVAE
+- https://huggingface.co/stabilityai/sd-vae-ft-mse
+- https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5

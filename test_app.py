@@ -9,6 +9,7 @@ import sys,os,time,json,uuid
 from pathlib import Path
 root=Path(os.environ['DUET_OUTPUT'])
 def arg(k): return sys.argv[sys.argv.index(k)+1]
+assert arg('--quality')=='photo'
 if '--from-pick' in sys.argv:
     assert (Path(os.environ['DUET_INPUT'])/(arg('--from-pick')+'.jpg')).exists()
     if Path('fail').exists(): sys.exit(1)
@@ -27,6 +28,16 @@ class Test(unittest.TestCase):
     def test_preference(self):
         _,best=rank(np.eye(4),[(0,1,'left'),(2,3,'tie')],np.random.default_rng())
         self.assertEqual(best,[0])
+
+    def test_photography(self):
+        from photography import direction,settings
+        prompts=[direction(42,i,'women',35) for i in range(30)]
+        self.assertEqual(len(set(prompts)),30)
+        self.assertEqual(prompts[0],direction(42,0,'women',35))
+        self.assertTrue(all('35 year old adult woman' in x for x in prompts))
+        self.assertEqual(settings('photo',None)['height'],640)
+        self.assertEqual(settings('fast',None)['guidance_scale'],0)
+        self.assertNotIn('height',settings('photo',object()))
 
     def test_flow(self):
         old=os.getcwd()

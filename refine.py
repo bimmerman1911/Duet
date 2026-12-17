@@ -33,7 +33,7 @@ def start(token, batch, s, source=None):
     folder=ROOT/batch
     folder.mkdir(parents=True)
     env=dict(os.environ, DUET_OUTPUT=str(folder), DUET_INPUT=str(ROOT/s['batch']))
-    args=['--seed',str(secrets.randbits(32)),'--device',os.getenv('DUET_DEVICE','xpu')]
+    args=['--quality',s.get('quality','fast'),'--seed',str(secrets.randbits(32)),'--device',os.getenv('DUET_DEVICE','xpu')]
     if source:
         args += ['--from-pick',source,'--count','12']
     else:

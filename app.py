@@ -85,8 +85,11 @@ async def play(d:dict):
                 raise ValueError
         except (ValueError,TypeError,KeyError):
             raise HTTPException(400,'Choose a valid gender and age range from 25 to 80.')
+        quality=d.get('quality','photo')
+        if quality not in ('photo','fast'):
+            raise HTTPException(400,'Unknown quality setting.')
         token=secrets.token_urlsafe(24)
-        s=dict(batch=secrets.token_hex(16),low=low,high=high,gender=d['gender'],
+        s=dict(quality=quality,batch=secrets.token_hex(16),low=low,high=high,gender=d['gender'],
                ids=[],pair=[],history=[],total=30)
         refine.start(token,s['batch'],s)
         save(token,s)
