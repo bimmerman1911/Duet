@@ -3,11 +3,16 @@ import numpy as np
 from scipy.special import expit
 from scipy.spatial.distance import cdist
 
+def weighted(history):
+    for a,b,v in history:
+        for _ in range(4 if v.startswith('love_') else 1):
+            yield a,b,v.removeprefix('love_')
+
 def rank(features, history, rng, preference=None):
     x = np.asarray(features, float)
     n = len(x)
     seen, wins, rejected, rows, targets = set(), set(), set(), [], []
-    for a,b,v in history:
+    for a,b,v in weighted(history):
         seen.update((a,b))
         if v == 'neither':
             rejected.update((a,b))

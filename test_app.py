@@ -29,6 +29,12 @@ class Test(unittest.TestCase):
         _,best=rank(np.eye(4),[(0,1,'left'),(2,3,'tie')],np.random.default_rng())
         self.assertEqual(best,[0])
 
+    def test_love(self):
+        from engine import weighted
+        self.assertEqual(list(weighted([(0,1,'love_right')])),[(0,1,'right')]*4)
+        _,best=rank(np.eye(4),[(0,1,'left'),(2,3,'love_left')],np.random.default_rng())
+        self.assertEqual(best[0],2)
+
     def test_photography(self):
         from photography import direction,settings
         prompts=[direction(42,i,'women',35) for i in range(30)]
@@ -88,7 +94,28 @@ class Test(unittest.TestCase):
                     self.assertEqual(r['done'],12)
                     self.assertFalse((app.root/batch).exists())
                     self.assertEqual(len(r['pair']),2)
+                    self.assertEqual(r['winners'],[args['key']])
+                    archive=r['archive']
+                    champ=args['key']
+                    challengers=set()
+                    for i in range(12):
+                        self.assertEqual(r['pair'][0],champ)
+                        challengers.add(r['pair'][1])
+                        action='love_right' if i==3 else 'left'
+                        if i==3:
+                            champ=r['pair'][1]
+                        r=post(token=token,action=action,batch=r['batch'],round=i)
+                        self.assertEqual(r['champion'],champ)
+                    self.assertEqual(len(challengers),12)
+                    self.assertFalse(r['pair'])
+                    self.assertEqual(r['best'][0],champ)
+                    post(token=token,action='refine',key=champ)
+                    r=until(lambda x:not x['running'])
+                    self.assertEqual(r['winners'],[args['key'],champ])
+                    self.assertEqual(r['pair'][0],champ)
+                    self.assertEqual(c.get('/image/'+archive+'/'+args['key']).status_code,200)
                     post(token=token,action='delete')
+                    self.assertFalse((app.root/archive).exists())
                     self.assertFalse((app.root/r['batch']).exists())
                     self.assertTrue((app.root/other['batch']).exists())
                     self.assertTrue(Path('data/legacy.jpg').exists())

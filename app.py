@@ -9,7 +9,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 
 import refine
-from engine import rank
+from engine import rank, weighted
 from portraits import available
 
 app=FastAPI()
@@ -44,7 +44,17 @@ def scores(s,pool):
     if not s['ids']:
         return [],[]
     features=[pool[k]['features'] for k in s['ids']]
-    return rank(features,s['history'],rng,preference=s.get('preference'))
+    pair,best=rank(features,s['history'],rng,preference=s.get('preference'))
+    if 'champion' in s:
+        champ=s['champion']
+        used={0}
+        for a,b,_ in s['history']:
+            used.update((a,b))
+        free=[i for i in range(len(features)) if i not in used]
+        opponents=[i for i in pair if i in free] or free
+        pair=[champ,opponents[0]] if opponents else []
+        best=[champ]+[i for i in best if i!=champ]
+    return pair,best
 
 def promote(token,s):
     pending=s['pending']
@@ -55,10 +65,18 @@ def promote(token,s):
     # Carry only a compact preference direction across batches.
     vectors=[np.asarray(pool[k]['features']) for k in s['ids']]
     pref=np.asarray(s.get('preference',np.zeros_like(vectors[0])),dtype=float)
-    for a,b,v in s['history']:
+    for a,b,v in weighted(s['history']):
         if v in ('left','right'):
             pref += (vectors[a]-vectors[b])*(1 if v=='left' else -1)
-    s.update(batch=s.pop('pending'),ids=[],pair=[],history=[],total=12,
+    winner=s.pop('selected')
+    archive=s.setdefault('archive',secrets.token_hex(16))
+    (root/archive).mkdir(exist_ok=True)
+    for ext in ('.jpg','.json'):
+        name=winner+ext
+        shutil.copyfile(root/old/name,root/archive/name)
+        shutil.copyfile(root/old/name,root/pending/name)
+    s.setdefault('winners',[]).append(winner)
+    s.update(batch=s.pop('pending'),ids=[winner],champion=0,pair=[],history=[],total=12,
              preference=(pref/max(1,np.linalg.norm(pref))).tolist())
     save(token,s)
     clear(old)
@@ -108,6 +126,7 @@ async def play(d:dict):
             raise HTTPException(409,'Wait for generation to finish before deleting.')
         clear(s['batch'])
         clear(s.get('pending'))
+        clear(s.get('archive'))
         with db:
             db.execute('DELETE FROM sessions WHERE token=?',(token,))
         refine.jobs.pop(token,None)
@@ -119,6 +138,7 @@ async def play(d:dict):
         _,best=scores(s,catalog(s['batch']))
         if key not in [s['ids'][i] for i in best[:3]]:
             raise HTTPException(400,'Choose a current top pick.')
+        s['selected']=key
         s['pending']=secrets.token_hex(16)
         refine.start(token,s['pending'],s,key)
         save(token,s)
@@ -126,6 +146,10 @@ async def play(d:dict):
         job=refine.jobs[token]
         running=True
     failed=False
+    if s.get('pending') and 'selected' not in s:
+        # A pre-upgrade worker did not record its source. Preserve the active batch.
+        clear(s.pop('pending'))
+        failed=True
     if s.get('pending'):
         pending=s['pending']
         promoted=promote(token,s)
@@ -133,23 +157,31 @@ async def play(d:dict):
             return dict(token=token,waiting=True,running=True,stage=job['stage'],
                         done=len(catalog(pending)),target=12,pair=[],best=[])
         elif not promoted:
+            s.pop('selected',None)
             clear(s.pop('pending'))
             failed=True
     pool=catalog(s['batch'])
     ids=s['ids']
     known=set(ids)
     ids.extend(sorted(set(pool)-known))
-    if action in ('left','right','tie','neither'):
+    if action in ('left','right','love_left','love_right','tie','neither'):
         if not s['pair'] or d.get('round')!=len(s['history']) or d.get('batch')!=s['batch']:
             raise HTTPException(409,'Refresh to resume.')
+        if 'champion' in s and action in ('right','love_right'):
+            s['champion']=s['pair'][1]
         s['history'].append([*s['pair'],action])
         s['pair']=[]
     pair,best=scores(s,pool)
     if not s['pair']:
         s['pair']=pair
     save(token,s)
-    failed=failed or (not running and len(ids)<s['total'])
+    duels='champion' in s
+    done=len(ids)-int(duels)
+    failed=failed or (not running and done<s['total'])
+    count=s['total'] if running else done
     return dict(token=token,batch=s['batch'],running=running,waiting=running and not s['pair'],
-                stage=job.get('stage','Complete'),done=len(ids),target=s['total'],failed=failed,
+                stage=job.get('stage','Complete'),done=done,target=s['total'],failed=failed,
+                archive=s.get('archive'),winners=s.get('winners',[]),
+                champion=ids[s['champion']] if duels else None,
                 round=len(s['history']),pair=[ids[i] for i in s['pair']],
-                best=[ids[i] for i in best[:3]],total=(s['total'] if running else len(ids))//2)
+                best=[ids[i] for i in best[:3]],total=count if duels else count//2)

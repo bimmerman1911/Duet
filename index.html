@@ -2,6 +2,10 @@
 <title>Duet · Portrait preferences</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f7f5ef;color:#222e28;font:16px system-ui}main{max-width:780px;margin:auto;padding:24px 5vw}header,.row{display:flex;align-items:center;justify-content:space-between;gap:12px}header{border-bottom:1px solid #d5dad1;padding-bottom:18px}strong{font:italic 34px Georgia}h1{font:normal clamp(34px,6vw,60px)/1.07 Georgia;letter-spacing:-.04em;margin:40px 0 24px}form{max-width:450px;margin:auto}button,select,input{font:inherit;border:1px solid #c8cfc6;background:#fffefa;color:inherit;padding:14px;border-radius:14px;width:100%;cursor:pointer}select,input{margin:8px 0 22px}label{flex:1}button:hover{border-color:#356954}.primary{background:#214f40;color:white}small,p{color:#57655c}#pair{touch-action:pan-y;margin:24px 0}#pair button{padding:0;overflow:hidden;font-weight:bold;flex:1;min-width:0}img{width:100%;display:block;aspect-ratio:auto;object-fit:contain}span{display:block;padding:12px}progress{width:100%;accent-color:#286149}#gallery img{min-width:0;border-radius:16px}#gallery img:only-child{max-width:380px;margin:auto}#msg{color:#a63d22}button:disabled{opacity:.5}footer{margin-top:32px;text-align:center}#erase{margin-top:20px;background:none;border:none;text-decoration:underline}
+#pair>div{flex:1;min-width:0}#pair .love{color:#982945;background:#fff0f2;border-color:#efc9d1;padding:12px;margin-top:8px}
+#past{display:flex;gap:12px;overflow:auto}#past a{flex:0 0 110px;color:inherit;text-decoration:none;text-align:center}#past img{border-radius:12px}
+#gallery button{min-width:0;flex:1;padding:6px;max-width:230px}#gallery span{padding:10px 0}
+#feedback{color:#982945;font-weight:600}
 </style>
 <main><header><strong>Duet</strong><small>AI portraits · Adults only</small></header>
 <form id="setup"><h1>Who catches<br>your eye?</h1>
@@ -10,9 +14,10 @@
 <label>Portrait quality<select name="quality"><option value="photo">Photo · Realistic Vision · 22 steps</option><option value="fast">Fast · SD-Turbo · 4 steps</option></select></label>
 <button class="primary">Start comparing →</button><p>Photo downloads several GB on first use. Age is approximate. Your choices stay on this server.</p></form>
 <section hidden id="game"><h1 id="heading"></h1><p id="count"></p><progress id="bar"></progress>
-<p id="background"></p><div id="compare"><div class="row" id="pair"></div><div class="row"><button onclick="vote('tie')">Equal</button><button onclick="vote('neither')">Neither</button></div>
-<p>Tap a portrait or swipe toward your choice.</p></div>
-<button id="toggle" onclick="results=!results;render()"></button><div class="row" id="gallery"></div></section>
+<p id="feedback" role="status"></p><p id="background"></p><div id="compare"><div class="row" id="pair"></div><div class="row"><button onclick="vote('tie')">Equal</button><button id="neither" onclick="vote('neither')">Neither</button></div>
+<p>Tap or swipe to choose. Love selects that portrait with 4× the usual weight.</p></div>
+<button id="toggle" onclick="results=!results;render()"></button><p id="hint"></p><div class="row" id="gallery"></div>
+<section id="history" hidden><h2>Previous favourites</h2><div id="past"></div></section></section>
 <section hidden id="work" aria-live="polite"><h1>Preparing portraits</h1>
 
 <p id="stage"></p><progress id="generation" aria-label="Portraits generated"></progress>
@@ -24,7 +29,7 @@ let state,busy=false,results=false,start
 let timer
 function progress(){
  const bar=$('generation')
- const needed=(state.round||0)*2+2
+ const needed=state.champion?state.round+1:(state.round||0)*2+2
  $('stage').textContent=state.stage+' · '+state.done+' of '+needed+' needed to continue'
  bar.max=needed
  if(state.stage==='Loading models')bar.removeAttribute('value')
@@ -44,6 +49,7 @@ async function send(data,poll=false){
  if(poll&&(busy||state!==before))return
  if(r.status===404||data.action==='delete'&&r.ok){localStorage.removeItem('duet');location.reload();return}
  if(!r.ok)throw Error(res.detail)
+ if(!poll)$('feedback').textContent=data.action?.startsWith('love_')?'♥ Love saved · 4× weight':''
  state=res
  localStorage.setItem('duet',res.token)
  if(data.action==='refine'||before?.batch!==res.batch)results=false
@@ -71,12 +77,23 @@ function render(){
  const done=!state.pair.length,show=done||results
  $('setup').hidden=true;$('game').hidden=false;$('erase').hidden=false
  $('heading').textContent=show?'Your top picks':'Which do you prefer?'
- $('count').textContent=state.round+' of '+state.total+' comparisons'+(done?' · Set complete':'')
+ const duel=Boolean(state.champion)
+ if(duel)$('heading').textContent=show?'Your favourite':'Keep or replace?'
+ $('neither').hidden=duel
+ $('hint').textContent=show&&state.best.length?'Refine a portrait to keep it as your favourite and compare it with 12 challengers.':''
+ $('history').hidden=!state.winners.length
+ $('past').innerHTML=state.winners.map((k,i)=>`<a href="/image/${state.archive}/${k}" target="_blank" rel="noopener"><img alt="Favourite from generation ${i+1}" src="/image/${state.archive}/${k}">Gen ${i+1}</a>`).join('')
+ $('count').textContent='Generation '+(state.winners.length+1)+' · '+state.round+' of '+state.total+' comparisons'+(done?' · Set complete':'')
  $('bar').max=state.total;$('bar').value=state.round
  $('compare').hidden=show;$('toggle').hidden=done||(!show&&!state.best.length)
  $('toggle').textContent=show?'Keep comparing':'View top picks'
- $('pair').innerHTML=state.pair.map((k,i)=>'<button onclick="vote(\''+(i?'right':'left')+'\')"><img draggable="false" alt="" src="/image/'+state.batch+'/'+k+'"><span>'+(i?'Right →':'← Left')+'</span></button>').join('')
- $('gallery').innerHTML=show?(state.best.map(k=>`<button ${state.running?"disabled":""} onclick="send({token:state.token,action:'refine',key:'${k}'})"><img alt="Preferred portrait" src="/image/${state.batch}/${k}">${state.running?"Refine after batch":"Refine"}</button>`).join('')||'<p>No clear preference yet.</p>'):''
+ $('pair').innerHTML=state.pair.map((k,i)=>{
+   const side=i?'right':'left'
+   const label=duel?(i?'Challenger':'Favourite'):(i?'Right →':'← Left')
+   return `<div><button onclick="vote('${side}')"><img draggable="false" alt="" src="/image/${state.batch}/${k}"><span>${label}</span></button>
+   <button class="love" aria-label="Love ${side} portrait, four times weight" onclick="vote('love_${side}')">♥ Love</button></div>`
+ }).join('')
+ $('gallery').innerHTML=show?(state.best.map(k=>`<button ${state.running?"disabled":""} onclick="send({token:state.token,action:'refine',key:'${k}'})"><img alt="Preferred portrait" src="/image/${state.batch}/${k}"><span>${k===state.champion?'★ Favourite · ':''}${state.running?"After batch":"Refine"}</span></button>`).join('')||'<p>No clear preference yet.</p>'):''
 }
 $('setup').onsubmit=e=>{e.preventDefault();send(Object.fromEntries(new FormData(e.target)))}
 $('pair').ontouchstart=e=>start=e.touches[0].clientX

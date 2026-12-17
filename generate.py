@@ -15,6 +15,7 @@ def main():
     p.add_argument('--from-pick',help='Portrait ID to refine')
     p.add_argument('--max-age',type=int,choices=range(25,81))
     p.add_argument('--quality',choices=['fast','photo'],default='photo')
+    p.add_argument('--generation',type=int,default=1)
     a=p.parse_args()
     if a.max_age and a.max_age<a.age:
         p.error('Invalid age range')
@@ -40,6 +41,7 @@ def main():
     encoder=CLIPModel.from_pretrained(model,use_safetensors=True).eval()
     processor=CLIPProcessor.from_pretrained(model)
     pipe=load_pipeline(a.quality,a.device).to(a.device)
+    original=pipe
     if base is not None:
         from diffusers import AutoPipelineForImage2Image
         pipe=AutoPipelineForImage2Image.from_pipe(pipe)
@@ -55,7 +57,14 @@ def main():
             g=['women','men'][i%2] if a.gender=='both' else a.gender
             prompt=direction(a.seed,i,g,age)
             t=time.perf_counter()
-            img=pipe(prompt,**settings(a.quality,base),
+            explore=base is not None and i in (4,10)
+            options=settings(a.quality,None if explore else base)
+            if base is not None and not explore:
+                options['strength']=max(.33,.61-.055*(a.generation-1))
+                if a.quality=='fast':
+                    options['num_inference_steps']=6
+            render=original if explore else pipe
+            img=render(prompt,**options,
                      generator=torch.Generator(device='cpu').manual_seed(seed)).images[0]
             print(seed,round(time.perf_counter()-t,3),'seconds',flush=True)
             w,h=img.size

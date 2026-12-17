@@ -17,7 +17,11 @@ One local server process and one generator at a time. No authentication or TLS. 
 
 ## Refinement and storage
 
-Once generation finishes, choose Refine on a top pick for 12 variations. After two replacements are ready, Duet removes the old session batch (including the source), replaces its vote history with a compact preference vector and starts a fresh comparison count. Failed starts retain the previous batch. Delete session removes the current batch and session record. Files are in data/batches and sessions in data/local.sqlite. The standalone generate.py CLI writes to a separate library that the web app ignores.
+Tap a portrait for a normal vote or use **♥ Love** to select it with four times the vote weight. This updates both the current ranking and the direction carried into the next generation. A strong vote is not a permanent lock.
+
+Once generation finishes, choose **Refine** on a top pick. That portrait becomes the defending favourite on the left. Compare it with 12 challengers in turn. Choosing the right portrait replaces the favourite. Left or Equal keeps it. Ten challengers use image-to-image generation with progressively lower strength across generations, and two are independent portraits with the selected age and gender. Choose Refine again to begin another generation.
+
+After two new portraits are ready, Duet archives the selected pick for the history gallery, discards the old batch and summarizes votes as a preference vector. A failed start retains the old batch. Delete session removes the current batch, archived favourites and session record. Files are in data/batches and sessions in data/local.sqlite. The standalone generate.py CLI writes to a separate library that the web app ignores.
 
 Initial comparisons maximize diversity among available CLIP embeddings. Later comparisons use a Gaussian process with pairwise logistic likelihood, approximate posterior and uncertainty bonus. Refined comparisons incorporate the saved preference direction. Results are exploratory.
 
