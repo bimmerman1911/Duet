@@ -9,6 +9,7 @@ from PIL import Image
 
 import portrait_motion as motion
 import views
+import enhance
 
 
 class MotionTests(unittest.TestCase):
@@ -90,14 +91,14 @@ class ViewTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder, patch('views.status'):
             root=Path(folder)
             screen=MagicMock()
-            screen.accepts.side_effect=[False,True,True]+[False]*15
+            screen.accepts.side_effect=[False,True,True,True]+[False]*15
             faces=MagicMock()
-            faces.locate.side_effect=[(None,np.array([0.,1.])),(None,np.array([.8,.6]))]
+            faces.locate.side_effect=[(None,np.array([0.,1.])),(None,np.array([.8,.6])),(None,np.array([.8,.6]))]
             animator=MagicMock()
             animator.draw.return_value=Image.new('RGB',(512,512))
-            views.render(root,np.array([1.,0.]),faces,screen,animator)
+            views.render(root,np.array([1.,0.]),faces,screen,lambda: animator,lambda image: image)
             self.assertEqual(list(root.iterdir()),[root/'0.jpg'])
-            self.assertEqual(faces.locate.call_count,2)
+            self.assertEqual(faces.locate.call_count,3)
             self.assertEqual(animator.draw.call_count,18)
             self.assertEqual([c.args[1] for c in animator.draw.call_args_list[:3]],[1,.75,.5])
             # Resuming must reject duplicates of a cached frame, even when
@@ -107,7 +108,7 @@ class ViewTests(unittest.TestCase):
             faces.locate.side_effect=None
             faces.locate.return_value=(None,np.array([1.,0.]))
             animator.draw.reset_mock()
-            views.render(root,np.array([1.,0.]),faces,screen,animator)
+            views.render(root,np.array([1.,0.]),faces,screen,lambda: animator,lambda image: image)
             self.assertEqual(animator.draw.call_count,15)
             self.assertEqual(list(root.iterdir()),[root/'0.jpg'])
 
@@ -118,25 +119,68 @@ class ViewTests(unittest.TestCase):
             with patch.dict(os.environ,DUET_DEVICE='xpu',DUET_VIEWS_DEVICE='cpu'), \
                  patch.dict('sys.modules',{'torch':MagicMock()}), \
                  patch.object(views,'Screen') as screen, patch.object(views,'Faces') as faces, \
-                 patch.object(views,'Animator') as animator:
+                 patch.object(views,'Enhancer') as upscaler,patch.object(views,'Animator') as animator:
+                upscaler.return_value.side_effect=lambda img: img.resize((768,768))
                 faces.return_value.locate.return_value=('face',np.array([1.,0.]))
                 draw=animator.return_value.draw
                 draw.side_effect=[Image.new('RGB',(512,512),(i*25,0,0)) for i in range(6)]
                 views.main(root)
                 animator.assert_called_once_with('face','cpu',status)
-                self.assertEqual(screen.return_value.accepts.call_count,6)
+                self.assertEqual(screen.return_value.accepts.call_count,12)
+                self.assertEqual(upscaler.return_value.call_count,6)
                 self.assertEqual(draw.call_args_list,[call(p,1.) for _,p in views.POSES])
             self.assertEqual(len(list(root.glob('?.jpg'))),6)
-            self.assertTrue(views.CACHE.startswith('liveportrait-512-'))
+            self.assertNotEqual(views.CACHE,views.NATIVE_CACHE)
             with Image.open(root/'0.jpg') as preview:
-                self.assertEqual(preview.size,(512,512))
+                self.assertEqual(preview.size,(768,768))
+
+    def test_blend_keeps_most_of_source(self):
+        image = enhance.blend(Image.new('RGB',(512,512),(10,20,30)),
+                              Image.new('RGB',(2048,2048),(110,120,130)))
+        self.assertEqual(image.size,(768,768))
+        self.assertEqual(image.getpixel((300,300)),(50,60,70))
+
+    def test_existing_views_and_failed_enhancement(self):
+        with tempfile.TemporaryDirectory() as tmp, patch('views.status'):
+            folder = Path(tmp)/views.CACHE
+            old = Path(tmp)/views.NATIVE_CACHE
+            folder.mkdir()
+            old.mkdir()
+            for i in range(6):
+                Image.new('RGB',(512,512),(20+i*30,40,50)).save(old/f'{i}.jpg')
+            screen, faces, factory = MagicMock(), MagicMock(), MagicMock()
+            reference = np.array([1.,0.])
+            faces.locate.return_value = (None,reference)
+            screen.accepts.side_effect = lambda img: img.width==512
+            upscale = lambda img: img.resize((768,768))
+            views.render(folder,reference,faces,screen,factory,upscale)
+            self.assertEqual(len(list(folder.glob('*.base.jpg'))),6)
+            self.assertFalse((folder/'0.jpg').exists())
+            screen.accepts.side_effect = None
+            screen.accepts.return_value = True
+            views.render(folder,reference,faces,screen,factory,upscale)
+            factory.assert_not_called()
+            self.assertFalse(list(folder.glob('*.base.jpg')))
+            self.assertEqual(len(list(folder.glob('?.jpg'))),6)
+
+    def test_upscaler_retries_on_cpu(self):
+        up = enhance.Enhancer.__new__(enhance.Enhancer)
+        up.device = 'xpu'
+        up.status = MagicMock()
+        image = Image.new('RGB',(512,512))
+        up._run = MagicMock(side_effect=[RuntimeError('unsupported'),image])
+        with patch('sys.stderr'):
+            self.assertEqual(up(image).size,(768,768))
+        self.assertEqual(up.device,'cpu')
+        self.assertEqual(up._run.call_count,2)
 
     def test_no_single_face_stops_before_loading_models(self):
         with tempfile.TemporaryDirectory() as folder, patch('views.status'):
             root=Path(folder)
             Image.new('RGB',(512,640)).save(root/'source.jpg')
             with patch.dict('sys.modules',{'torch':MagicMock()}), \
-                 patch.object(views,'Faces') as faces, patch.object(views,'Animator') as animator:
+                 patch.object(views,'Faces') as faces, patch.object(views,'Enhancer') as upscaler,patch.object(views,'Animator') as animator:
+                upscaler.return_value.side_effect=lambda img: img.resize((768,768))
                 faces.return_value.locate.return_value=None
                 with self.assertRaises(SystemExit) as exc:
                     views.main(root)

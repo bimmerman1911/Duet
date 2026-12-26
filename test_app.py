@@ -358,6 +358,13 @@ class Test(unittest.TestCase):
                     self.assertNotEqual(job['job'],resumed['job'])
                     finished=await_view(lambda v:not v['running'])
                     self.assertEqual(len(finished['images']),6)
+                    self.assertIn('Enhanced',finished['stage'])
+                    cache=app.refine.view_job['folder']
+                    (cache/'0.jpg').rename(cache/'0.base.jpg')
+                    with_native=view('status')
+                    self.assertEqual(len(with_native['images']),6)
+                    self.assertIn('1 at native resolution',with_native['stage'])
+                    (cache/'0.base.jpg').rename(cache/'0.jpg')
                     self.assertEqual(view('start')['job'],resumed['job'])
                     self.assertFalse(view('start')['running'])
                     self.assertEqual(post(token=check['token'])['pair'],check['pair'])

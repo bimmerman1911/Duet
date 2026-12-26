@@ -104,8 +104,16 @@ async def alternate_views(key:str,d:dict,request:Request):
         known=[]
     running=same and job['running']
     stage=job['stage'] if same else 'Stopped'
+    native = 0
+    if not running:
+        for i in range(len(views.POSES)):
+            fallback=folder/f'{i}.base.jpg'
+            if i not in ready and fallback.is_file():
+                ready[i]=fallback
+                native+=1
     if len(ready)==len(views.POSES):
-        stage='All views ready'
+        stage=(f'All views ready · {native} at native resolution' if native
+               else 'All views ready · Enhanced')
     elif not running and stage=='Finished checking views':
         stage='Some views did not pass the checks.'
     return JSONResponse(dict(job=job['id'] if same else None,running=running,stage=stage,
@@ -135,9 +143,9 @@ async def collect(key:str,d:dict,owner:str=Depends(gallery_owner)):
         dest=gallery_cache(owner,key)/views.CACHE
         dest.mkdir(parents=True,exist_ok=True)
         for i in range(len(views.POSES)):
-            name=f'{i}.jpg'
-            if (cached/name).is_file():
-                shutil.copyfile(cached/name,dest/name)
+            for name in (f'{i}.jpg', f'{i}.base.jpg'):
+                if (cached/name).is_file():
+                    shutil.copyfile(cached/name,dest/name)
     with db:
         db.execute('INSERT OR IGNORE INTO gallery VALUES (?,?,?)',
                    (owner,key,source.with_suffix('.jpg').read_bytes()))
