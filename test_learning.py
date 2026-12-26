@@ -138,6 +138,7 @@ class LearningTests(unittest.TestCase):
                  patch.object(generate,'Screen') as screen, \
                  patch.object(generate,'text_vectors',return_value=np.eye(2)[::-1]), \
                  patch('builtins.print'):
+                pipeline.tokenizer.model_max_length = 77
                 load.return_value.to.return_value = pipeline
                 # Simulate the idle timeout after the additional slot is filled.
                 wait=generate.next_target
@@ -149,6 +150,57 @@ class LearningTests(unittest.TestCase):
             self.assertEqual([r['learned_at'] for r in records],[0,1,1])
             self.assertEqual([r['strategy'] for r in records],['explore','guided','guided'])
             self.assertEqual([r['prompt'] for r in records],calls)
+
+    def test_men_screen_retries_and_progress(self):
+        import generate, json, os
+        from PIL import Image
+        from unittest.mock import MagicMock
+
+        class Vector(np.ndarray):
+            def clone(self):
+                return self.copy()
+
+            def norm(self,dim=None,keepdim=False):
+                return np.linalg.norm(self,axis=dim,keepdims=keepdim)
+
+        pipeline=MagicMock()
+        pipeline.tokenizer.model_max_length=77
+        prompts=[]
+        def draw(prompt,**options):
+            prompts.append(prompt)
+            for step in range(22):
+                data={'latents':None}
+                self.assertIs(options['callback_on_step_end'](pipeline,step,0,data),data)
+            return MagicMock(images=[Image.new('RGB',(512,640),'grey')])
+        pipeline.side_effect=draw
+        transformers=MagicMock()
+        model=transformers.CLIPModel.from_pretrained.return_value.eval.return_value
+        # First render fails content, next scores as the other category.
+        # After the first pass, a duplicate gets replaced too.
+        model.visual_projection.side_effect=[
+            np.array([v,v],dtype=float).view(Vector) for v in ([0,1],[1,0],[1,0],[.8,-.6])
+        ]
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ,DUET_OUTPUT=tmp), \
+             patch.dict('sys.modules',dict(torch=MagicMock(),transformers=transformers)), \
+             patch('sys.argv',['generate.py','--stream','--device','cpu','--gender','men','--count','2']), \
+             patch.object(generate,'load_pipeline') as load,patch.object(generate,'Screen') as screen, \
+             patch.object(generate,'text_vectors',return_value=np.eye(2)),patch('builtins.print') as output:
+            load.return_value.to.return_value=pipeline
+            screen.return_value.accepts.side_effect=[False,True,True,True,True]
+            generate.main()
+            reports=[json.loads(c.args[1]) for c in output.call_args_list if c.args[0]=='PROGRESS']
+            starts=[p for p in reports if not p['step']]
+            self.assertEqual([p['attempt'] for p in starts],[1,2,3,1,2])
+            self.assertEqual([p['reason'] for p in starts],
+                             ['',generate.REASONS['content'],generate.REASONS['match'],'',generate.REASONS['similar']])
+            self.assertEqual(reports[-1]['step'],22)
+            self.assertIn('high neck sweater',prompts[1])
+            self.assertTrue(all('adult man,' in p for p in prompts))
+            self.assertTrue(any(word in prompts[2] for word in ('beard','stubble','moustache')))
+            records=[json.loads(f.read_text()) for f in Path(tmp).glob('*.json')]
+            self.assertCountEqual([r['seed'] for r in records],[44,46])
+            self.assertTrue(all(r['gender']=='men' for r in records))
+            self.assertEqual(len(list(Path(tmp).glob('*.jpg'))),2)
 
     def test_warm_worker(self):
         import generate

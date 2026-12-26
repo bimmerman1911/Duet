@@ -11,7 +11,7 @@ Install Intel compute drivers per https://docs.pytorch.org/docs/stable/notes/get
     python -m unittest
     bash start.sh
 
-Open http://127.0.0.1:8000. Select gender and target ages (20–80). Duet keeps generating as you choose. Everyone alternates women and men. The first pair appears after two images finish. If you catch up, the next pair appears automatically. Model downloads on first use take several GB. Age and presentation are prompt targets, not verified demographics. To use the CPU run DUET_DEVICE=cpu bash start.sh.
+Open http://127.0.0.1:8000. Select gender and target ages (20–80). Duet keeps generating as you choose. Everyone alternates women and men. The first pair appears when two portraits pass screening. During startup the bar tracks the current render's 22 steps. The ready count tracks accepted portraits. A retry restarts the bar and shows why the previous attempt was skipped. If the generator exits unexpectedly, the page displays the exit reason when available and offers **Retry generation**. If you catch up, the next pair appears automatically. Model downloads on first use take several GB. Age and presentation are prompt targets, not verified demographics. To use the CPU run DUET_DEVICE=cpu bash start.sh.
 
 One local server process and one generator at a time. No authentication or TLS. Keep private. Refresh to reconnect. Server restarts interrupt generation. Old shared-library sessions are retired and shared files under data/ are left untouched.
 
@@ -29,7 +29,7 @@ To limit memory and disk use, Duet periodically summarises older comparisons and
 
 ## See more
 
-Choose **See more** below a portrait or inside the viewer for a saved or previous favourite. [LivePortrait](https://github.com/KlingAIResearch/LivePortrait) makes six 256 × 256 headshots from the original face. It turns the head left and right, looks up, smiles, laughs and tries a serious expression. Tap a thumbnail or use the arrow keys to view a finished image. **Original** returns to the source. Closing the popup cancels remaining work and keeps finished views. **Retry missing** requests only the empty slots.
+Choose **See more** below a portrait or inside the viewer for a saved or previous favourite. [LivePortrait](https://github.com/KlingAIResearch/LivePortrait) makes six 512 × 512 headshots from the original face. Duet keeps the native decoder output for the main viewer and scales it down for the thumbnails. It turns the head left and right, looks up, smiles, laughs and tries a serious expression. Tap a thumbnail or use the arrow keys to view a finished image. **Original** returns to the source. Closing the popup cancels remaining work and keeps finished views. **Retry missing** requests only the empty slots.
 
 Installations with the previous **See more** feature already have the dependencies. Older installations without OpenCV need this command once from the Duet directory.
 
@@ -68,6 +68,8 @@ Additional model sources and terms:
 - https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5
 
 ### Portrait matching
+Duet checks the length of each prompt with the pipeline tokenizer, trimming optional styling and scene details as needed. Men's prompts put the subject, facial hair and clothing first. If matching fails, the next men's prompt uses a more distinct facial hair cue. A failed content check triggers more covering clothing on the next attempt.
+
 Duet screens each generated portrait before saving. CLIP compares the full image and central crop against paired text descriptions. Ambiguous or opposite matches trigger another seed for the same requested category, with a limit of twelve attempts per portrait in continuous mode. This similarity check can misclassify appearances and bias the set of portraits. It does not establish identity or age. Existing sessions retain their previously generated images.
 
 ### Content screening and reset

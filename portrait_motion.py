@@ -18,6 +18,10 @@ class Motion:
     brow: float = 0
 
 
+# The encoder consumes 256 px. The decoder's final PixelShuffle already
+# reconstructs a 512 px frame, which we can keep without another inference.
+OUTPUT_SIZE = 512
+
 POSES = (
     ('Left turn', Motion(yaw=18)),
     ('Right turn', Motion(yaw=-18)),
@@ -171,8 +175,7 @@ class Animator:
         pixels = rgb.permute(1, 2, 0).float().cpu().numpy()
         if not np.isfinite(pixels).all():
             raise RuntimeError('LivePortrait produced invalid pixel values')
-        image = Image.fromarray((pixels.clip(0, 1) * 255).astype(np.uint8))
-        return image.resize((256, 256), Image.Resampling.LANCZOS)
+        return Image.fromarray((pixels.clip(0, 1) * 255).astype(np.uint8))
 
     def draw(self, edit, strength):
         return self._with_fallback(edit, strength)

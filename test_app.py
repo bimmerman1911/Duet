@@ -16,6 +16,9 @@ assert arg('--age')=='20' and arg('--max-age')=='42'
 Path('received').write_text(arg('--gender'))
 if Path('fail').exists(): sys.exit(1)
 print('GENERATING')
+if arg('--gender')=='men':
+    print('PROGRESS',json.dumps(dict(attempt=2,limit=12,step=9,steps=22,reason='Unclear match')))
+    while Path('pause_men').exists(): time.sleep(.005)
 i=int(arg('--offset'))
 while True:
     if (root/'.yield').exists(): break
@@ -31,6 +34,7 @@ while True:
         traits={'face':str(i%3)},strategy='guided')))
     tmp.replace(f)
     i+=1
+    print('READY',f.stem)
     if i==2:
         while Path('pause').exists(): time.sleep(.01)
 """
@@ -86,6 +90,32 @@ class Test(unittest.TestCase):
             self.assertEqual(matches(gender,.27,.22),gender=='men')
             self.assertEqual(matches(gender,.22,.27),gender=='women')
 
+    def test_token_budget_preserves_subject_and_screening_terms(self):
+        from photography import fit_prompt, direction, settings
+
+        class Tokenizer:
+            model_max_length = 77
+
+            def encode(self, text, **kwargs):
+                import re
+                return ['start'] + re.findall(r"[a-zA-Z]+|[^a-zA-Z\s]",text) + ['end']
+
+        tokenizer=Tokenizer()
+        for gender in ('men','women'):
+            for i in range(50):
+                text=direction(42,i,gender,50,retry='match')
+                fitted=fit_prompt(tokenizer,text)
+                self.assertLessEqual(len(tokenizer.encode(fitted)),77)
+                self.assertIn('adult '+('man' if gender=='men' else 'woman'),fitted)
+                self.assertIn('fully clothed',fitted)
+                negative=fit_prompt(tokenizer,settings(gender,fuller=True)['negative_prompt'])
+                self.assertLessEqual(len(tokenizer.encode(negative)),77)
+                self.assertIn('exposed breasts',negative)
+                self.assertIn('shirtless',negative)
+        text='adult man, fully clothed, natural skin, eye contact'
+        tokenizer.model_max_length=len(tokenizer.encode(text))-1
+        self.assertEqual(fit_prompt(tokenizer,text),'adult man, fully clothed, eye contact')
+
     def test_exploration(self):
         from photography import direction,inherited_traits
         prompt=direction(21,0,'women',35)
@@ -140,7 +170,12 @@ class Test(unittest.TestCase):
         self.assertEqual(len(set(prompts)),30)
         for gender in ('men','women'):
             text=direction(42,0,gender,35)
-            self.assertIn('without makeup',text)
+            if gender=='men':
+                self.assertNotIn('makeup',text)
+                self.assertIn('makeup',settings(gender)['negative_prompt'])
+                self.assertIn('masculine face',text)
+            else:
+                self.assertIn('without makeup',text)
             self.assertIn('fully clothed',text)
         from photography import MOODS
         for key, descriptions in MOODS.items():
@@ -187,11 +222,30 @@ class Test(unittest.TestCase):
                     opts=dict(low=20,high=42,gender='women')
                     self.assertEqual(c.post('/play',json=dict(opts,low=19)).status_code,400)
                     for gender in ('men','both','women'):
+                        if gender=='men':
+                            Path('pause_men').touch()
                         session=post(**dict(opts,gender=gender))
+                        if gender=='men':
+                            for _ in range(150):
+                                pending=post(token=session['token'])
+                                if pending['progress']:
+                                    break
+                                time.sleep(.01)
+                            Path('pause_men').unlink()
+                            self.assertEqual(pending['progress']['step'],9)
+                            self.assertEqual(pending['progress']['attempt'],2)
+                            self.assertEqual(pending['done'],0)
+                            self.assertTrue(pending['running'] and pending['waiting'])
                         for _ in range(150):
-                            if list((app.root/session['batch']).glob('*.json')):
+                            opened=post(token=session['token'])
+                            if opened['pair'] and not opened['progress']:
                                 break
                             time.sleep(.02)
+                        self.assertEqual(len(opened['pair']),2)
+                        self.assertFalse(opened['waiting'])
+                        self.assertIsNone(opened['progress'])
+                        for key in opened['pair']:
+                            self.assertEqual(c.get(f"/image/{opened['batch']}/{key}").status_code,200)
                         self.assertEqual(Path('received').read_text(),gender)
                         post(token=session['token'],action='delete')
                         self.assertFalse((app.root/session['batch']).exists())
@@ -376,6 +430,7 @@ class Test(unittest.TestCase):
                     Path('fail').touch()
                     r=post(token=token,action='left',batch=batch,round=55,pair=r['pair'])
                     failed=until(lambda x:x['failed'])
+                    self.assertIn('exit code 1',failed['reason'])
                     self.assertEqual(failed['pair'],r['pair'])
                     Path('fail').unlink()
                     post(token=token,action='retry')

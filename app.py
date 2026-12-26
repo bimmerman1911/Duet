@@ -441,6 +441,8 @@ async def play(d:dict):
     needed=1 if duels else 2
     return dict(token=token,batch=s['batch'],running=needs_more and (running or queued),
                 waiting=not s['pair'],failed=failed,
+                progress=job.get('progress') if running and needs_more else None,
+                reason=job.get('reason') if failed else None,
                 stage='Waiting for generator' if queued else job.get('stage','Ready'),
                 done=min(ready,needed),target=needed,ready=ready,
                 learning=learning.summary(profile),

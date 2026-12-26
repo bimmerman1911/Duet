@@ -77,7 +77,7 @@ def build_for(seed, slot):
             mix.extend(rng.sample([full.pop(),other],2))
     return mix[position]
 
-def direction(seed, index, gender, age, inherited=None, expression=None, slot=None):
+def direction(seed, index, gender, age, inherited=None, expression=None, slot=None, retry=None):
     parts=[]
     for j, choices in enumerate(OPTIONS):
         values=choices.split('|')
@@ -88,13 +88,44 @@ def direction(seed, index, gender, age, inherited=None, expression=None, slot=No
     build=build_for(seed,index if slot is None else slot)
     if expression:
         mood=random.Random(seed+index).choice(MOODS[expression])
-    subject='woman' if gender=='women' else 'man'
+    if retry=='content':
+        clothes='high neck sweater with long sleeves'
     if gender=='men':
-        hair+=random.Random(seed+index).choice([', trimmed beard',', stubble',', clean shaven',''])
-    return (f'Candid waist-up photo of one {age} year old adult {subject}, {build}, '
+        # Keep the subject and clothing early in the short SD 1.5 context.
+        # A makeup reference in the positive prompt can steer the image even
+        # when preceded by "without". It stays in the negative prompt.
+        grooming = ('light stubble', 'trimmed beard', 'clean shaven', 'smooth cheeks')
+        if retry=='match':
+            grooming = ('short beard', 'visible stubble', 'neatly trimmed moustache')
+        facial_hair=random.Random(seed+index).choice(grooming)
+        return (f'Candid waist-up portrait of one {age} year old adult man, '
+                f"masculine face, {facial_hair}, fully clothed in a men's {clothes}, "
+                f'{build}, {mood}, {shape}, {eyes}, {nose}, {color} {hair}, '
+                f'{skin}, natural skin, {detail}, {scene}, {pose}')
+    return (f'Candid waist-up photo of one {age} year old adult woman, {build}, '
             f'fully clothed in a {clothes}, waist and both arms visible, '
             f'{mood}, {shape}, {eyes}, {nose}, {color} {hair}, {skin}, '
             f'bare face without makeup, natural skin, {detail}, {scene}, {pose}')
+
+def fit_prompt(tokenizer, prompt):
+    """Keep whole phrases within the active encoder's budget, including BOS/EOS."""
+    def fits(text):
+        return len(tokenizer.encode(text, truncation=False, verbose=False)) <= tokenizer.model_max_length
+
+    # Drop redundant directions first. Keep age, clothing, build, and the
+    # learned features ahead of optional scene details and styling.
+    for phrase in ('waist and both arms visible', 'natural skin', 'studio lighting',
+                   'glamour photography', 'beauty filter', 'fashion model'):
+        if ', '+phrase in prompt:
+            if fits(prompt):
+                return prompt
+            prompt=prompt.replace(', '+phrase, '')
+    while not fits(prompt):
+        if ', ' not in prompt:
+            raise ValueError('Portrait description does not fit the text encoder')
+        prompt=prompt.rsplit(', ',1)[0]
+    return prompt
+
 
 def load_pipeline(device):
     import torch

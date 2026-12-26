@@ -6,10 +6,10 @@ import sys
 import numpy as np
 from PIL import Image
 
-from portrait_motion import Animator, POSES
+from portrait_motion import Animator, OUTPUT_SIZE, POSES
 from safety import Screen, VERSION
 
-CACHE = 'liveportrait-256-v1-' + VERSION
+CACHE = f'liveportrait-{OUTPUT_SIZE}-v1-' + VERSION
 
 
 def face_box(size, face):

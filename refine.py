@@ -1,8 +1,10 @@
 """One generator at a time. Each batch owns a separate output directory."""
 import asyncio
 import hashlib
+import json
 import os
 import secrets
+import signal
 import sys
 from pathlib import Path
 
@@ -21,9 +23,21 @@ async def worker(job, args, env):
         async for line in proc.stdout:
             if line.strip() == b'GENERATING':
                 job['stage'] = 'Generating portraits'
-            elif not line.startswith(b'READY '):
+            elif line.startswith(b'PROGRESS '):
+                job['progress'] = json.loads(line[9:])
+            elif line.startswith(b'PAUSED '):
+                job['reason'] = line[7:].decode().strip()
+            elif line.startswith(b'READY '):
+                job.pop('progress', None)
+                print('Portrait ready', flush=True)
+            else:
                 print(line.decode(errors='replace').strip(), flush=True)
-        job['stage'] = 'Complete' if await proc.wait()==0 else 'Failed'
+        code = await proc.wait()
+        job['stage'] = 'Complete' if code==0 else 'Failed'
+        if code and not job.get('stopping'):
+            exit_info = signal.Signals(-code).name if code<0 else f'exit code {code}'
+            job.setdefault('reason', f'Generator stopped ({exit_info}). Check the terminal')
+            print('Generation stopped', exit_info, flush=True)
     except Exception as exc:
         print('Generation failed', exc, flush=True)
         job['stage'] = 'Failed'

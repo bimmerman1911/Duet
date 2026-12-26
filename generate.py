@@ -1,11 +1,26 @@
 from safety import Screen, VERSION
 """Produce local synthetic portraits and visual embeddings."""
 from portraits import available
-from photography import MOODS, direction, inherited_traits, load_pipeline, settings
+from photography import MOODS, direction, fit_prompt, inherited_traits, load_pipeline, settings
 import os
 import learning
 import argparse, json, time, uuid
 from pathlib import Path
+
+MAX_TRIES = 12
+REASONS = {
+    'match': 'Unclear match for the selected gender',
+    'content': 'Content check failed',
+    'similar': 'Too similar to a recent portrait',
+}
+
+
+def report(attempt, reason, step, steps):
+    """Report rendering separately from accepted portraits."""
+    print('PROGRESS', json.dumps(dict(attempt=attempt, limit=MAX_TRIES,
+                                     reason=REASONS.get(reason, ''), step=step, steps=steps)),
+          flush=True)
+
 
 def matches(gender, men_score, women_score):
     # Relative CLIP similarity, not a calibrated probability.
@@ -93,6 +108,7 @@ def main():
         target=i+a.count
         attempt=-1
         retries=0
+        reason=None
         while True:
             if a.stream and (root/'.yield').exists():
                 break
@@ -106,7 +122,9 @@ def main():
                     break
             attempt+=1
             retries+=1
-            if (a.stream and retries>12) or (not a.stream and attempt >= 4*(target-a.offset)):
+            if (a.stream and retries>MAX_TRIES) or (not a.stream and attempt >= 4*(target-a.offset)):
+                if a.stream:
+                    print('PAUSED', REASONS[reason], flush=True)
                 raise SystemExit(f'Portrait screening limit reached: {i}/{target} saved')
             seed=a.seed+attempt
             rng=random.Random(seed)
@@ -123,13 +141,23 @@ def main():
                 inherited=inherited_traits(meta.get('prompt',''),a.seed,i,a.streak)
                 fields.update(inherited)
                 traits.update({k:fields[j] for k,j in learning.FIELDS.items()})
-            prompt=direction(a.seed,attempt,g,age,fields,slot=i)
+            prompt=direction(a.seed,attempt,g,age,fields,slot=i,retry=reason)
+            prompt=fit_prompt(pipe.tokenizer,prompt)
             t=time.perf_counter()
             options=settings(g,fuller=traits['build']==learning.GROUPS[2])
+            options['negative_prompt']=fit_prompt(pipe.tokenizer,options['negative_prompt'])
+            if a.stream:
+                steps=options['num_inference_steps']
+                report(retries,reason,0,steps)
+                def progress(pipe, step, timestep, tensors):
+                    report(retries,reason,step+1,steps)
+                    return tensors
+                options['callback_on_step_end']=progress
             img=pipe(prompt,**options,
                      generator=torch.Generator(device='cpu').manual_seed(seed)).images[0]
             print(seed,round(time.perf_counter()-t,3),'seconds',flush=True)
             if not screen.accepts(img):
+                reason='content'
                 print('Screened out portrait, retrying',i+1,flush=True)
                 continue
             w,h=img.size
@@ -139,12 +167,15 @@ def main():
             full,vec=embeddings/embeddings.norm(dim=-1,keepdim=True)
             scores=(labels @ ((full+vec)/2)).tolist()
             if not matches(g,*scores):
-                print('Retrying uncertain portrait',i+1,flush=True)
+                reason='match'
+                print('Retrying uncertain portrait',i+1,g,
+                      f'men={scores[0]:.4f} women={scores[1]:.4f}',flush=True)
                 continue
             if meta or a.stream:
                 reference=state.get('reference')
                 if (any(float(vec @ other) >= .96 for other in previous)
                         or (reference and float(vec @ torch.tensor(reference)) >= .96)):
+                    reason='similar'
                     print('Retrying visually similar challenger',i+1,flush=True)
                     continue
                 previous.append(vec.clone())
@@ -159,6 +190,7 @@ def main():
             tmp.replace(root/(key+'.json'))
             i+=1
             retries=0
+            reason=None
             print('READY',key,flush=True)
 if __name__=='__main__':
     main()

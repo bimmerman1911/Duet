@@ -177,10 +177,10 @@ dialog::backdrop{background:#12132e8c;backdrop-filter:blur(6px)}
 #angles progress{display:block}
 #viewStatus{margin:10px 0 14px;min-height:20px}
 .viewLayout{display:grid;align-items:start;grid-template-columns:1.28fr 1fr;gap:20px}
-.feature{position:relative;background:#f2f2f8;border-radius:18px;overflow:hidden}
+.feature{min-width:0;position:relative;background:#f2f2f8;border-radius:18px;overflow:hidden}
 .feature img{height:min(47dvh,360px);object-fit:contain}
 #viewLabel{position:absolute;bottom:12px;left:12px;padding:7px 12px;background:#161728c9;color:white;font-size:13px;border-radius:22px}
-#variants{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+#variants{min-width:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
 #variants button{position:relative;padding:0;overflow:hidden;border-radius:15px;height:min(calc((47dvh - 18px)/3),114px);min-height:82px;background:#eeeef6}
 #variants img{height:100%;object-fit:cover}
 #variants button:not(:disabled) span{position:absolute;bottom:0;left:0;right:0;color:white;background:linear-gradient(transparent,#10112bce);padding:24px 2px 10px;font-size:13px}
@@ -258,7 +258,7 @@ dialog::backdrop{background:#12132e8c;backdrop-filter:blur(6px)}
 <p>Your first choice stays on the left. Pick the challenger on the right to replace your favourite, or choose Equal to keep it. The next comparison starts automatically.</p>
 <p>Use the flag on a distorted portrait to replace it without voting. Your other choice stays in place.</p>
 <p>New portraits use your votes. Equal brings scores closer. Neither discourages both sets of traits. Some portraits deliberately explore new looks. Save only adds to your gallery.</p>
-<p>See more uses the original face to create six small views with different angles and expressions. Allow extra time for the first download. Viewing, saving or closing never counts as a vote.</p>
+<p>See more uses the original face to create six views with different angles and expressions. Allow extra time for the first download. Viewing, saving or closing never counts as a vote.</p>
 <p>Age is approximate. Images and choices stay on this server. Deleting your session also removes its saved favourites.</p>
 <form method="dialog"><button class="primary">Got it <svg class="ic" aria-hidden="true"><use href="#i-check"/></svg></button></form></dialog>
 <form id="setup">
@@ -292,8 +292,8 @@ dialog::backdrop{background:#12132e8c;backdrop-filter:blur(6px)}
 <p class="note">Tap or swipe to choose. Love counts as four votes. The flag replaces a bad render without voting.</p></div>
 <details id="history" hidden><summary>Previous favourites</summary><div id="past"></div></details></section>
 <section hidden id="work" class="panel" aria-live="polite"><i class="mark"></i><h1 id="loading">Preparing portraits</h1>
-<p id="stage"></p><progress id="generation" aria-label="Portraits generated"></progress>
-<p class="note">Comparisons open automatically as portraits become ready.</p></section>
+<p id="stage"></p><progress id="generation" aria-label="Current portrait progress"></progress>
+<p class="note" id="renderNote"></p></section>
 <details id="insights" hidden>
 <summary>What Duet is learning <small id="learnCount"></small></summary>
 <p>These are patterns in the prompts behind your choices. A portrait can differ from its prompt. Counts show comparisons involving each signal, including losses.</p>
@@ -489,12 +489,21 @@ $('collection').onclick=async()=>{
  refreshGallery().catch(()=>{$('galleryError').textContent='Could not load gallery.'})
 }
 let timer
+function renderStatus(){
+ const p=state.progress
+ if(!p)return state.stage
+ const phase=p.step===p.steps?'Checking portrait':'Rendering · Step '+p.step+' of '+p.steps
+ return p.attempt>1?phase+' · Attempt '+p.attempt+' of '+p.limit:phase
+}
 function progress(){
  const bar=$('generation')
  $('loading').textContent=state.failed?'Generation paused':state.round?'Next pair coming up':'Creating your portraits'
- $('stage').textContent=state.stage+' · '+state.done+' / '+state.target+' ready'
- bar.max=state.target
- if(state.stage==='Loading models')bar.removeAttribute('value')
+ const p=state.progress
+ $('stage').textContent=renderStatus()+' · '+state.done+' / '+state.target+' ready'
+ $('renderNote').textContent=state.failed?'':p?.reason?p.reason+'. Trying a new portrait.':'Comparisons open automatically when both portraits are ready.'
+ bar.max=p?.steps||state.target
+ if(p)bar.value=p.step
+ else if(!state.failed)bar.removeAttribute('value')
  else bar.value=state.done
  $('work').hidden=false
  $('game').hidden=$('setup').hidden=true
@@ -524,7 +533,7 @@ async function send(data,poll=false){
  state=res
  localStorage.setItem('duet',res.token)
  $('retry').hidden=!res.failed
- if(res.failed)$('msg').textContent='Generation paused. Retry to keep your current choices.'
+ if(res.failed)$('msg').textContent=(res.reason?res.reason+'. ':'Generation paused. ')+'Retry to keep your current choices.'
  insights(res.learning)
  if(res.waiting&&!res.champion)progress()
  else if(poll&&before.champion===res.champion&&before.failed===res.failed&&before.pair.join()===res.pair.join())background()
@@ -566,7 +575,9 @@ function insights(info){
  $('winRates').textContent=rates.length?'Challenger wins · '+rates.join(' · '):''
 }
 function background(){
- $('background').textContent=state.running&&!state.waiting?'Preparing more portraits…':''
+ const detail=state.progress?.reason
+ $('background').textContent=state.waiting&&!state.failed?renderStatus()+(detail?' · '+detail:''):
+   state.running?'Preparing more portraits…':''
 }
 function vote(action,key){if(state&&!state.legacy&&!state.waiting&&state.pair.length&&!document.querySelector('dialog[open]'))send({token:state.token,round:state.round,batch:state.batch,pair:state.pair,action,key})}
 function render(){
