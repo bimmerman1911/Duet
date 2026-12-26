@@ -90,6 +90,43 @@ class Test(unittest.TestCase):
             self.assertEqual(matches(gender,.27,.22),gender=='men')
             self.assertEqual(matches(gender,.22,.27),gender=='women')
 
+    def test_mens_match(self):
+        from generate import mens_match
+        strong=(.27,.22)
+        weak=(.245,.24)
+        opposite=(.22,.27)
+        neutral=(.24,.24)
+        self.assertEqual(mens_match(strong,strong,opposite),'body')
+        self.assertIsNone(mens_match(strong,strong,neutral))
+        self.assertIsNone(mens_match(weak,weak,strong))
+        self.assertEqual(mens_match(weak,weak,neutral),'match')
+        self.assertEqual(mens_match(opposite,opposite,strong),'match')
+        self.assertEqual(mens_match(opposite,strong,strong),'match')
+        self.assertEqual(mens_match(strong,strong,(float('nan'),.23)),'match')
+
+    def test_xpu_uses_native_attention_then_retries_same_seed_on_oom(self):
+        from generate import Renderer
+        from unittest.mock import MagicMock, patch, call
+        torch=MagicMock()
+        pipe=MagicMock()
+        pipe.side_effect=[RuntimeError('XPU out of memory'),MagicMock(images=['ok']),
+                          MagicMock(images=['next']),RuntimeError('failed again')]
+        with patch.dict('sys.modules',{'torch':torch}),patch('builtins.print'):
+            render=Renderer(pipe,'xpu')
+            pipe.enable_attention_slicing.assert_not_called()
+            self.assertEqual(render('prompt',{},123),'ok')
+            self.assertEqual(render('prompt',{},124),'next')
+            self.assertEqual(torch.Generator.return_value.manual_seed.call_args_list,
+                             [call(123),call(123),call(124)])
+            torch.xpu.empty_cache.assert_called_once_with()
+            with self.assertRaises(RuntimeError):
+                render('prompt',{},125)
+            pipe.enable_attention_slicing.assert_called_once_with()
+            bad=MagicMock(side_effect=RuntimeError('invalid model'))
+            with self.assertRaisesRegex(RuntimeError,'invalid model'):
+                Renderer(bad,'xpu')('prompt',{},126)
+            bad.enable_attention_slicing.assert_not_called()
+
     def test_token_budget_preserves_subject_and_screening_terms(self):
         from photography import fit_prompt, direction, settings
 
@@ -148,7 +185,7 @@ class Test(unittest.TestCase):
                 self.assertIn('exposed breasts',text)
 
     def test_build_mix(self):
-        from photography import BUILD_GROUPS,BUILDS,build_for,direction
+        from photography import BUILD_GROUPS,BUILDS,MEN_BUILDS,build_for,direction
         for seed in (1,42,99):
             for start in range(0,30,6):
                 six=[build_for(seed,i) for i in range(start,start+6)]
@@ -160,7 +197,8 @@ class Test(unittest.TestCase):
                 for slot in range(12):
                     for attempt in (slot,slot+5):
                         text=direction(seed,attempt,gender,35,slot=slot)
-                        self.assertIn(build_for(seed,slot),text)
+                        build=build_for(seed,slot)
+                        self.assertIn(MEN_BUILDS[build] if gender=='men' else build,text)
                         self.assertIn('waist-up',text)
                         self.assertIn('fully clothed',text)
 
@@ -173,7 +211,9 @@ class Test(unittest.TestCase):
             if gender=='men':
                 self.assertNotIn('makeup',text)
                 self.assertIn('makeup',settings(gender)['negative_prompt'])
-                self.assertIn('masculine face',text)
+                self.assertIn('masculine torso',text)
+                self.assertIn("straight-cut men's",text)
+                self.assertIn('female torso',settings(gender)['negative_prompt'])
             else:
                 self.assertIn('without makeup',text)
             self.assertIn('fully clothed',text)

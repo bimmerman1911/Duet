@@ -1,7 +1,8 @@
-from safety import Screen, VERSION
 """Produce local synthetic portraits and visual embeddings."""
+from safety import Screen, VERSION
 from portraits import available
 from photography import MOODS, direction, fit_prompt, inherited_traits, load_pipeline, settings
+import math
 import os
 import learning
 import argparse, json, time, uuid
@@ -10,6 +11,7 @@ from pathlib import Path
 MAX_TRIES = 12
 REASONS = {
     'match': 'Unclear match for the selected gender',
+    'body': 'Inconsistent upper body',
     'content': 'Content check failed',
     'similar': 'Too similar to a recent portrait',
 }
@@ -27,15 +29,74 @@ def matches(gender, men_score, women_score):
     margin = men_score - women_score if gender == 'men' else women_score - men_score
     return margin >= 0.01
 
-def text_vectors(processor, encoder):
-    templates = ['a photo of an adult {}', 'a close-up portrait of a {}',
-                 'a headshot of one {}']
+
+def mens_match(full, center, body):
+    # Compare the clothed torso independently so a strong face match cannot
+    # hide a clear disagreement. An ambiguous torso alone is not a veto.
+    if not all(math.isfinite(x) for pair in (full, center, body) for x in pair):
+        return 'match'
+    portrait = [(a+b)/2 for a,b in zip(full,center)]
+    if matches('women', *portrait):
+        return 'match'
+    if matches('women', *body):
+        return 'body'
+    if matches('men', *portrait):
+        return None
+    # Rescue borderline portraits only if both existing views favour the
+    # request and including the torso reaches the same confidence margin.
+    combined = [(a+b)/2 for a,b in zip(portrait,body)]
+    if full[0]>full[1] and center[0]>center[1] and matches('men', *combined):
+        return None
+    return 'match'
+
+
+PORTRAIT_LABELS = ('a photo of an adult {}', 'a close-up portrait of a {}',
+                   'a headshot of one {}')
+TORSO_LABELS = ('the clothed torso of a {}', 'a waist-up photo of a {} in a shirt',
+                'the upper body of an adult {} wearing everyday clothes')
+
+
+def text_vectors(processor, encoder, templates=PORTRAIT_LABELS):
     labels = [t.format(subject) for subject in ('man','woman') for t in templates]
     inputs = processor(text=labels, padding=True, return_tensors='pt')
     vectors = encoder.text_projection(encoder.text_model(**inputs).pooler_output)
     vectors = vectors / vectors.norm(dim=-1, keepdim=True)
     means = vectors.reshape(2,len(templates),-1).mean(dim=1)
     return means / means.norm(dim=-1, keepdim=True)
+
+
+class Renderer:
+    """Keep the pipeline's native attention path on Arc when supported."""
+    def __init__(self, pipe, device):
+        self.pipe = pipe
+        self.sliced = device != 'xpu'
+        if self.sliced:
+            pipe.enable_attention_slicing()
+
+    def __call__(self, prompt, options, seed):
+        import torch
+        def draw():
+            generator = torch.Generator(device='cpu').manual_seed(seed)
+            return self.pipe(prompt, generator=generator, **options).images[0]
+
+        try:
+            return draw()
+        except (RuntimeError, NotImplementedError) as error:
+            if self.sliced:
+                raise
+            message = str(error).lower()
+            if not isinstance(error, NotImplementedError) and not any(
+                    term in message for term in ('out of memory', 'attention', 'sdpa',
+                                                'no available kernel', 'out of device memory')):
+                raise
+            print('Retrying with sliced attention:', error, flush=True)
+        # Release failed tensors before repeating this seed. Keep the fallback
+        # active for the rest of the worker to avoid paying for this twice.
+        torch.xpu.empty_cache()
+        self.pipe.enable_attention_slicing()
+        self.sliced = True
+        return draw()
+
 
 def next_target(control, slot, idle_seconds=90):
     """Keep weights warm briefly, without rendering anything while the queue is full."""
@@ -88,12 +149,14 @@ def main():
     encoder=CLIPModel.from_pretrained(model,use_safetensors=True).eval()
     processor=CLIPProcessor.from_pretrained(model)
     pipe=load_pipeline(a.device).to(a.device)
-    pipe.enable_attention_slicing()
+    render=Renderer(pipe,a.device)
     root=Path(os.getenv('DUET_OUTPUT','data'))
     root.mkdir(exist_ok=True)
     print('GENERATING',flush=True)
     with torch.inference_mode():
         labels=text_vectors(processor,encoder)
+        if a.gender!='women':
+            torso_labels=text_vectors(processor,encoder,TORSO_LABELS)
         previous=[torch.tensor(meta["features"])] if meta else []
         if (meta or a.stream) and a.offset:
             for path in root.glob('*.json'):
@@ -153,8 +216,7 @@ def main():
                     report(retries,reason,step+1,steps)
                     return tensors
                 options['callback_on_step_end']=progress
-            img=pipe(prompt,**options,
-                     generator=torch.Generator(device='cpu').manual_seed(seed)).images[0]
+            img=render(prompt,options,seed)
             print(seed,round(time.perf_counter()-t,3),'seconds',flush=True)
             if not screen.accepts(img):
                 reason='content'
@@ -162,13 +224,25 @@ def main():
                 continue
             w,h=img.size
             crop=img.crop((w//6,h//8,5*w//6,h//8+2*w//3))
-            pixels=processor(images=[img,crop],return_tensors='pt').pixel_values
+            regions=[img,crop]
+            if g=='men':
+                # Lower square of the waist-up composition. Batch it into the
+                # same CLIP pass and keep the original preference vector.
+                side=min(w,3*h//5)
+                left=(w-side)//2
+                regions.append(img.crop((left,h-side,left+side,h)))
+            pixels=processor(images=regions,return_tensors='pt').pixel_values
             embeddings=encoder.visual_projection(encoder.vision_model(pixel_values=pixels).pooler_output)
-            full,vec=embeddings/embeddings.norm(dim=-1,keepdim=True)
-            scores=(labels @ ((full+vec)/2)).tolist()
-            if not matches(g,*scores):
-                reason='match'
-                print('Retrying uncertain portrait',i+1,g,
+            vectors=embeddings/embeddings.norm(dim=-1,keepdim=True)
+            full,vec=vectors[:2]
+            if g=='men':
+                body_scores=(torso_labels @ vectors[2]).tolist()
+                reason=mens_match((labels @ full).tolist(),(labels @ vec).tolist(),body_scores)
+            else:
+                reason=None if matches(g,*(labels @ ((full+vec)/2)).tolist()) else 'match'
+            if reason:
+                scores=body_scores if reason=='body' else (labels @ ((full+vec)/2)).tolist()
+                print('Retrying portrait',i+1,g,reason,
                       f'men={scores[0]:.4f} women={scores[1]:.4f}',flush=True)
                 continue
             if meta or a.stream:

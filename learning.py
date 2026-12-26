@@ -4,7 +4,7 @@ import math
 import random
 import time
 
-from photography import BUILD_GROUPS, OPTIONS, MOODS, build_for
+from photography import BUILD_GROUPS, MEN_BUILDS, OPTIONS, MOODS, build_for
 
 # Learn only prompt fields we can request again. Scenes and clothing stay random.
 FIELDS = {'face': 0, 'eyes': 2, 'nose': 3, 'colour': 4, 'hair': 5, 'expression': 6}
@@ -29,7 +29,7 @@ def legacy_traits(prompt):
     if ', very skinny,' in prompt or ', very thin,' in prompt:
         traits['build'] = GROUPS[0]
     for group,options in zip(GROUPS,BUILD_GROUPS):
-        if any(', '+item+', ' in prompt for item in options):
+        if any(', '+v+', ' in prompt for item in options for v in (item, MEN_BUILDS[item])):
             traits['build'] = group
     for options in MOODS.values():
         for value in options:

@@ -170,25 +170,31 @@ dialog::backdrop{background:#12132e8c;backdrop-filter:blur(6px)}
 #viewer .spread{padding-bottom:6px;z-index:1}
 #viewer .spread h2{flex:1}
 #viewer .close{padding:9px}
-#angles{width:min(728px,95vw);max-width:none;max-height:95dvh}
+#angles{width:min(920px,95vw);max-width:none;max-height:96dvh;overflow:auto}
 #angles .spread{position:sticky;top:0;z-index:2;background:white;gap:10px;padding-bottom:12px}
 #angles .spread h2{flex:1;letter-spacing:-.04em}
 #angles .spread small{font-variant-numeric:tabular-nums}
 #angles progress{display:block}
 #viewStatus{margin:10px 0 14px;min-height:20px}
-.viewLayout{display:grid;align-items:start;grid-template-columns:1.28fr 1fr;gap:20px}
-.feature{min-width:0;position:relative;background:#f2f2f8;border-radius:18px;overflow:hidden}
-.feature img{height:min(47dvh,360px);object-fit:contain}
+.viewLayout{display:grid;align-items:start;grid-template-columns:512px minmax(0,1fr);gap:20px}
+.feature{width:100%;aspect-ratio:1;position:relative;background:#f2f2f8;border-radius:18px;overflow:hidden}
+.feature img{position:absolute;inset:0;height:100%;object-fit:contain}
 #viewLabel{position:absolute;bottom:12px;left:12px;padding:7px 12px;background:#161728c9;color:white;font-size:13px;border-radius:22px}
-#variants{min-width:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
-#variants button{position:relative;padding:0;overflow:hidden;border-radius:15px;height:min(calc((47dvh - 18px)/3),114px);min-height:82px;background:#eeeef6}
-#variants img{height:100%;object-fit:cover}
+#variants{min-width:0;align-self:stretch;display:grid;grid-template-rows:repeat(3,minmax(0,1fr));grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+#variants button{position:relative;padding:0;overflow:hidden;border-radius:15px;min-width:0;min-height:0;background:#eeeef6}
+#variants img{position:absolute;inset:0;height:100%;object-fit:cover}
 #variants button:not(:disabled) span{position:absolute;bottom:0;left:0;right:0;color:white;background:linear-gradient(transparent,#10112bce);padding:24px 2px 10px;font-size:13px}
 #variants button:disabled{opacity:1;color:var(--muted);flex-direction:column;font-size:13px}
 #variants button[aria-pressed=true],#original[aria-pressed=true]{outline:3px solid var(--blue);outline-offset:1px}
 .viewActions{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:16px}
-.viewActions button{color:var(--blue)}
-#angles .note{margin:12px 0 0}
+.viewActions button{color:var(--blue);flex:none}
+#angles .note{margin:0 0 0 auto;text-align:right}
+@media(min-width:896px) and (max-height:800px){
+ #angles{padding-block:12px}
+ #angles .spread{padding-bottom:6px}
+ #viewStatus{margin:6px 0 8px}
+ .viewActions{margin-top:10px}
+}
 @media(hover:hover){
  button:not(:disabled):hover,.button:hover{box-shadow:0 4px 10px #24235d13;transform:translateY(-1px)}
  .more:hover,.primary:hover,#download:hover{background:#2f33bc}
@@ -212,16 +218,19 @@ dialog::backdrop{background:#12132e8c;backdrop-filter:blur(6px)}
  .tools{padding-top:6px;gap:6px;grid-template-columns:1fr 1.24fr}
  .tools button{font-size:13px;gap:5px;padding:8px 3px;border-radius:12px}
  .tools .ic{width:17px;height:17px}
- .viewLayout{grid-template-columns:1fr;gap:12px}
- #variants{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+ #galleryTitle{font-size:19px}
+}
+@media(max-width:895px){
+ .viewLayout{grid-template-columns:minmax(0,1fr);gap:12px;max-width:512px;margin:auto}
+ .viewActions{flex-wrap:wrap}
+ #angles .note{width:100%;text-align:center}
+ #variants{grid-template-rows:repeat(2,auto);grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
  #variants button{height:clamp(75px,12dvh,120px);min-height:0;border-radius:12px}
  #variants button span,#variants button:not(:disabled) span{font-size:11px}
- .feature img{height:min(32dvh,256px)}
- #angles{padding:14px}
+ #angles{width:min(560px,95vw);padding:14px}
  #angles h2{font-size:19px}
  #viewStatus{font-size:13px;margin:8px 0 10px}
  .viewActions button{font-size:13px;padding:8px 12px}
- #galleryTitle{font-size:19px}
 }
 @media(max-width:500px){
  .tools{grid-template-columns:1fr}
@@ -326,8 +335,8 @@ dialog::backdrop{background:#12132e8c;backdrop-filter:blur(6px)}
 <div class="viewActions">
 <button id="original" aria-pressed="true" onclick="selectView(-1)"><svg class="ic" aria-hidden="true"><use href="#i-image"/></svg>Original</button>
 <button id="tryViews" hidden onclick="loadViews(viewing,'start')"><svg class="ic" aria-hidden="true"><use href="#i-restart"/></svg>Retry missing</button>
+<p class="note">AI details may vary. Closing keeps finished views.</p>
 </div>
-<p class="note">LivePortrait estimates how the face moves. Details can vary. Close to stop and keep finished views.</p>
 </dialog>
 <script>
 function icon(name){return `<svg class="ic" aria-hidden="true"><use href="#i-${name}"/></svg>`}

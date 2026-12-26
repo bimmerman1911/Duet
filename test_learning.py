@@ -175,10 +175,12 @@ class LearningTests(unittest.TestCase):
         pipeline.side_effect=draw
         transformers=MagicMock()
         model=transformers.CLIPModel.from_pretrained.return_value.eval.return_value
-        # First render fails content, next scores as the other category.
-        # After the first pass, a duplicate gets replaced too.
+        # After content screening, reject an opposite portrait and then a
+        # conflicting torso. A duplicate after the first pass is replaced too.
+        yes,no=[1,0],[0,1]
         model.visual_projection.side_effect=[
-            np.array([v,v],dtype=float).view(Vector) for v in ([0,1],[1,0],[1,0],[.8,-.6])
+            np.array([v,v,body],dtype=float).view(Vector)
+            for v,body in ((no,no),(yes,no),(yes,yes),(yes,yes),([.8,-.6],yes))
         ]
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ,DUET_OUTPUT=tmp), \
              patch.dict('sys.modules',dict(torch=MagicMock(),transformers=transformers)), \
@@ -186,19 +188,26 @@ class LearningTests(unittest.TestCase):
              patch.object(generate,'load_pipeline') as load,patch.object(generate,'Screen') as screen, \
              patch.object(generate,'text_vectors',return_value=np.eye(2)),patch('builtins.print') as output:
             load.return_value.to.return_value=pipeline
-            screen.return_value.accepts.side_effect=[False,True,True,True,True]
+            screen.return_value.accepts.side_effect=[False,True,True,True,True,True]
             generate.main()
             reports=[json.loads(c.args[1]) for c in output.call_args_list if c.args[0]=='PROGRESS']
             starts=[p for p in reports if not p['step']]
-            self.assertEqual([p['attempt'] for p in starts],[1,2,3,1,2])
+            self.assertEqual([p['attempt'] for p in starts],[1,2,3,4,1,2])
             self.assertEqual([p['reason'] for p in starts],
-                             ['',generate.REASONS['content'],generate.REASONS['match'],'',generate.REASONS['similar']])
+                             ['',generate.REASONS['content'],generate.REASONS['match'],
+                              generate.REASONS['body'],'',generate.REASONS['similar']])
             self.assertEqual(reports[-1]['step'],22)
             self.assertIn('high neck sweater',prompts[1])
             self.assertTrue(all('adult man,' in p for p in prompts))
             self.assertTrue(any(word in prompts[2] for word in ('beard','stubble','moustache')))
+            self.assertTrue('canvas work jacket' in prompts[3] or 'denim overshirt' in prompts[3])
+            # All three crops go into a single encoder pass after each content check.
+            self.assertEqual(model.visual_projection.call_count,5)
+            processor=transformers.CLIPProcessor.from_pretrained.return_value
+            self.assertEqual([img.size for img in processor.call_args.kwargs['images']],
+                             [(512,640),(341,341),(384,384)])
             records=[json.loads(f.read_text()) for f in Path(tmp).glob('*.json')]
-            self.assertCountEqual([r['seed'] for r in records],[44,46])
+            self.assertCountEqual([r['seed'] for r in records],[45,47])
             self.assertTrue(all(r['gender']=='men' for r in records))
             self.assertEqual(len(list(Path(tmp).glob('*.jpg'))),2)
 

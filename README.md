@@ -29,7 +29,7 @@ To limit memory and disk use, Duet periodically summarises older comparisons and
 
 ## See more
 
-Choose **See more** below a portrait or inside the viewer for a saved or previous favourite. [LivePortrait](https://github.com/KlingAIResearch/LivePortrait) makes six 512 × 512 headshots from the original face. Duet keeps the native decoder output for the main viewer and scales it down for the thumbnails. It turns the head left and right, looks up, smiles, laughs and tries a serious expression. Tap a thumbnail or use the arrow keys to view a finished image. **Original** returns to the source. Closing the popup cancels remaining work and keeps finished views. **Retry missing** requests only the empty slots.
+Choose **See more** below a portrait or inside the viewer for a saved or previous favourite. [LivePortrait](https://github.com/KlingAIResearch/LivePortrait) makes six 512 × 512 headshots from the original face. The desktop viewer displays each headshot at 512 × 512 CSS pixels beside the six thumbnails. On narrower screens the thumbnails move below the preview and the preview scales down if needed. It turns the head left and right, looks up, smiles, laughs and tries a serious expression. Tap a thumbnail or use the arrow keys to view a finished image. **Original** returns to the source. Closing the popup cancels remaining work and keeps finished views. **Retry missing** requests only the empty slots.
 
 Installations with the previous **See more** feature already have the dependencies. Older installations without OpenCV need this command once from the Duet directory.
 
@@ -60,7 +60,7 @@ Model terms and limitations apply separately. See https://huggingface.co/openai/
 
 ## Portrait quality
 
-All portraits use Realistic Vision V6 B1 at 512×640 with 22 steps. For each six regular slots Duet requests one slim, two midrange and three fuller builds. The fuller prompts also discourage a skinny appearance. These targets do not guarantee visible proportions. Look & mood is optional. Leave everything unchecked for the usual range of expressions. Multiple choices rotate across portraits and apply to new challengers. Sexy uses subtle facial expressions while keeping the same clothing and safety checks. CLI example: python generate.py --mood happy --mood sweet
+All comparison portraits use Realistic Vision V6 B1 at 512 × 640 with 22 steps. On Intel XPU the worker uses the pipeline’s default attention implementation. If it encounters a memory limit or an unsupported attention operation, it tries the same seed with attention slicing and retains that setting for the rest of the worker’s lifetime. For each six regular slots Duet requests one slim, two midrange and three fuller builds. The fuller prompts also discourage a skinny appearance. These targets do not guarantee visible proportions. Look & mood is optional. Leave everything unchecked for the usual range of expressions. Multiple choices rotate across portraits and apply to new challengers. Sexy uses subtle facial expressions while keeping the same clothing and safety checks. CLI example: python generate.py --mood happy --mood sweet
 
 Additional model sources and terms:
 - https://huggingface.co/SG161222/Realistic_Vision_V6.0_B1_noVAE
@@ -68,9 +68,9 @@ Additional model sources and terms:
 - https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5
 
 ### Portrait matching
-Duet checks the length of each prompt with the pipeline tokenizer, trimming optional styling and scene details as needed. Men's prompts put the subject, facial hair and clothing first. If matching fails, the next men's prompt uses a more distinct facial hair cue. A failed content check triggers more covering clothing on the next attempt.
+Duet checks the length of each prompt with the pipeline tokenizer, trimming optional styling and scene details as needed. Men’s prompts describe build, torso and clothing before facial details, using the same body-size rotation as other portraits. A failed portrait match changes the grooming cue. A conflicting torso match prompts a different cut of outerwear. A failed content check triggers more covering clothing on the next attempt.
 
-Duet screens each generated portrait before saving. CLIP compares the full image and central crop against paired text descriptions. Ambiguous or opposite matches trigger another seed for the same requested category, with a limit of twelve attempts per portrait in continuous mode. This similarity check can misclassify appearances and bias the set of portraits. It does not establish identity or age. Existing sessions retain their previously generated images.
+Duet screens each generated portrait before saving. CLIP compares the full image and central crop against paired text descriptions. For men, including men in Everyone mode, it also compares a lower crop with descriptions of clothed torsos in the same model pass. A strong conflict triggers a retry. A borderline portrait can pass when both original views favour the request and adding the lower crop brings the combined margin to 0.01 or higher. Unresolved matches trigger another seed for the same requested category, with a limit of twelve attempts per portrait in continuous mode. This similarity check can misclassify appearances and bias the set of portraits. It does not establish identity or age. Existing sessions retain their previously generated images.
 
 ### Content screening and reset
 The generator requests waist-up, fully clothed portraits. Before saving, it runs [Falconsai/nsfw_image_detection](https://huggingface.co/Falconsai/nsfw_image_detection) locally on CPU on both the full image and a lower crop. The first run downloads additional weights. Either score at or above 0.05, invalid scores or a blank image trigger rejection. A missing model stops generation. Screening is probabilistic and can miss inappropriate images or reject acceptable ones. Unscreened sessions require a reset.

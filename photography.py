@@ -63,6 +63,29 @@ BUILD_GROUPS = (
 )
 BUILDS = sum(BUILD_GROUPS, ())
 
+# Use the same slot and weight group for learning, with descriptions that
+# condition the whole upper body in men's portraits.
+MEN_BUILDS = dict(zip(BUILDS, (
+    'slim male frame, lean arms',
+    'lean male build, slender shoulders',
+    'average male build, straight torso',
+    'medium male build, soft waist',
+    'overweight man, rounded belly',
+    'stocky male build, wide shoulders',
+    'fat man, broad waist and large belly',
+    'heavyset man, thick arms and wide torso',
+    'large male frame, soft belly and double chin',
+    'very fat man, round belly and thick arms',
+    'heavy male build, broad midsection',
+    'big man, full waist and round cheeks',
+), strict=True))
+
+MENSWEAR = (
+    'buttoned oxford shirt', 'heavy cotton overshirt', 'crewneck sweatshirt',
+    'zipped bomber jacket', 'denim work shirt', 'wool sweater',
+)
+
+
 def build_for(seed, slot):
     # Each six includes one slim, two midrange and three fuller builds.
     # Shuffle each pair to avoid tying build to gender in Everyone mode.
@@ -91,16 +114,20 @@ def direction(seed, index, gender, age, inherited=None, expression=None, slot=No
     if retry=='content':
         clothes='high neck sweater with long sleeves'
     if gender=='men':
-        # Keep the subject and clothing early in the short SD 1.5 context.
-        # A makeup reference in the positive prompt can steer the image even
-        # when preceded by "without". It stays in the negative prompt.
-        grooming = ('light stubble', 'trimmed beard', 'clean shaven', 'smooth cheeks')
+        # Condition the torso and clothing before facial details. A failed
+        # body match calls for a different cut of clothing, not more stubble.
+        rng=random.Random(seed+index)
+        grooming=rng.choice(('light stubble', 'trimmed beard', 'clean shaven', 'clean shaven'))
         if retry=='match':
-            grooming = ('short beard', 'visible stubble', 'neatly trimmed moustache')
-        facial_hair=random.Random(seed+index).choice(grooming)
-        return (f'Candid waist-up portrait of one {age} year old adult man, '
-                f"masculine face, {facial_hair}, fully clothed in a men's {clothes}, "
-                f'{build}, {mood}, {shape}, {eyes}, {nose}, {color} {hair}, '
+            grooming=rng.choice(('short beard', 'visible stubble', 'trimmed moustache'))
+        if retry=='body':
+            clothes=rng.choice(('buttoned canvas work jacket','loose denim overshirt'))
+        elif retry!='content':
+            clothes=rng.choice(MENSWEAR)
+        return (f'Candid waist-up photo of one {age} year old adult man, '
+                f'{MEN_BUILDS[build]}, masculine torso, '
+                f"fully clothed in a straight-cut men's {clothes}, "
+                f'{grooming}, {mood}, {shape}, {eyes}, {nose}, {color} {hair}, '
                 f'{skin}, natural skin, {detail}, {scene}, {pose}')
     return (f'Candid waist-up photo of one {age} year old adult woman, {build}, '
             f'fully clothed in a {clothes}, waist and both arms visible, '
@@ -147,7 +174,8 @@ def settings(gender=None, fuller=False):
     avoid = ('child, teenager, nudity, bare chest, exposed breasts, cleavage, topless, '
              'lingerie, swimwear, shirtless, suggestive pose, low neckline, ')
     if gender:
-        avoid += 'woman, female portrait, ' if gender=='men' else 'man, male portrait, '
+        avoid += ('woman, female torso, hourglass figure, fitted blouse, '
+                  if gender=='men' else 'man, male portrait, ')
     if fuller:
         avoid += 'skinny, thin arms, tiny waist, '
     return dict(width=512, height=640, num_inference_steps=22, guidance_scale=5.5,
