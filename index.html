@@ -63,15 +63,12 @@ img{display:block;width:100%;height:auto;object-fit:contain}
 .love b{margin-right:6px;font-size:18px}
 .secondary{justify-content:center;gap:10px}
 .secondary button{min-width:110px;border-radius:30px}
-#toggle,#erase,#help{background:none;border:none;color:var(--blue);font-size:14px;padding:10px}
+#erase,#help{background:none;border:none;color:var(--blue);font-size:14px;padding:10px}
 #erase{display:block;margin:10px auto;color:var(--muted);font-weight:450}
 #feedback{color:var(--pink);font-weight:600}
 #background{font-size:13px;margin:6px 0}
-#gallery{justify-content:center;align-items:flex-start;margin:22px auto}
-#gallery>div{padding:6px;flex:1;min-width:0;max-width:320px;border-radius:22px}
-#gallery img{border-radius:17px}
-#gallery span{display:block;color:var(--blue);padding:12px 2px}
 #history{text-align:left;border-top:1px solid var(--line);margin-top:38px;padding-top:24px}
+#history summary{cursor:pointer;font-weight:600}
 #past{display:flex;gap:14px;overflow:auto;padding:16px 3px}
 #past>div{flex:0 0 116px}#past button.preview{padding:0;width:100%;border:0;background:transparent;color:var(--muted);font-size:13px}
 #past img{border-radius:14px;margin-bottom:6px}
@@ -92,12 +89,10 @@ canvas{position:absolute;right:-1%;top:0;width:35%;height:88px;margin:0}
 .panel{padding:20px;border-radius:22px}fieldset,.ages{margin-bottom:22px}
 .ages label{padding:11px}.option{font-size:14px;padding:8px;gap:6px}
 #game{margin:24px auto}.row{gap:9px}.pick{border-radius:16px}.pick span{bottom:8px;left:8px;font-size:12px;padding:5px 10px}
-#gallery{flex-wrap:wrap}#gallery>div{flex:1 1 43%;max-width:48%}
-#gallery>div:first-child{flex-basis:100%;max-width:76%}
 #pair{margin-top:16px}.love{padding:10px 4px}#past>div{flex:0 0 116px}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
-#gallery button,.save,#savedGrid button{width:100%}
+.save,#savedGrid button{width:100%}
 .save,#savedGrid button{color:var(--blue);margin-top:7px;padding:8px;font-size:14px}
 #saved{width:850px;max-width:94vw}
 #savedGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(145px,100%),1fr));gap:16px;margin-top:18px}
@@ -114,8 +109,6 @@ canvas{position:absolute;right:-1%;top:0;width:35%;height:88px;margin:0}
 .signals section{padding:14px;border-radius:12px;background:#f3f4ff}
 .signals section+section{background:var(--paper)}
 .signals span{font-size:14px;display:block;margin-top:8px}
-#autoLabel{display:block;color:var(--muted);font-size:14px;margin:12px auto}
-#autoLabel input{vertical-align:middle;width:18px;height:18px}
 .report{width:100%;background:transparent;color:var(--muted);font-size:14px;padding:8px 3px;margin-top:6px;border:0;text-decoration:underline;text-underline-offset:3px}
 #viewer{width:min(94vw,600px);max-width:94vw;max-height:94dvh;padding:14px;border-radius:22px;overflow:auto}
 #viewer .spread{position:sticky;top:0;background:white;gap:6px}
@@ -123,12 +116,16 @@ canvas{position:absolute;right:-1%;top:0;width:35%;height:88px;margin:0}
 #viewer button{padding:8px 14px}
 #viewer img{display:block;width:100%;max-height:calc(94dvh - 92px);object-fit:contain;margin-top:10px;border-radius:12px}
 #savedGrid .preview{padding:0;border:0;margin:0}
+#retry{display:block;margin:16px auto;color:var(--blue)}
+.pick:disabled{opacity:1}
+.next{aspect-ratio:4/5;border-radius:20px;display:grid;place-content:center;background:#eceef9;gap:14px;padding:10px;font-size:14px;color:var(--blue)}
+.next progress{max-width:100%;width:120px}
 </style></head>
 <body><main>
 <header><div class="brand"><i class="mark"></i>Duet</div><div class="row"><small>AI portraits · Adults only</small><button id="collection">Gallery</button><button id="help" onclick="document.querySelector('dialog').showModal()">How it works</button></div></header>
 <dialog aria-labelledby="guide"><h2 id="guide">How Duet works</h2>
 <p>Choose between AI portraits by tapping, swiping, or using the left and right arrow keys. Love gives your choice four times the usual weight.</p>
-<p>Select Refine on a top pick to compare it with 12 challengers. Your favourite stays on the left until you choose the challenger. Equal keeps your favourite.</p>
+<p>Your first choice stays on the left. Pick the challenger on the right to replace your favourite, or choose Equal to keep it. The next comparison starts automatically.</p>
 <p>Use Bad render under a distorted portrait to replace it without voting. Your other choice stays in place.</p>
 <p>New portraits use your votes. Equal brings scores closer. Neither discourages both sets of traits. Some portraits deliberately explore new looks. Save only adds to your gallery.</p>
 <p>Age is approximate. Images and choices stay on this server. Deleting your session also removes its saved favourites.</p>
@@ -158,13 +155,11 @@ canvas{position:absolute;right:-1%;top:0;width:35%;height:88px;margin:0}
 <button class="primary" id="begin">Start comparing <b>→</b></button>
 <p class="note" id="modelNotice">First use downloads several GB of model files.</p></div></form>
 <section hidden id="game">
-<div id="count"></div><progress id="bar" aria-label="Comparisons completed"></progress>
+<div id="count"></div>
 <h1 id="heading"></h1><p id="feedback" role="status"></p><p id="background"></p>
-<div id="compare"><div class="row" id="pair"></div><div class="row secondary"><button onclick="vote('tie')">Equal</button><button id="neither" onclick="vote('neither')">Neither</button></div>
+<div id="compare"><div class="row" id="pair"></div><div class="row secondary" id="choices"><button onclick="vote('tie')">Equal</button><button id="neither" onclick="vote('neither')">Neither</button></div>
 <p class="note">Tap or swipe to choose. Love counts as four votes. Bad render replaces a portrait without voting.</p></div>
-<button id="toggle" onclick="results=!results;render()"></button><p id="hint"></p><div class="row" id="gallery"></div>
-<label id="autoLabel" hidden><input type="checkbox" id="auto"> Keep challenging my favourite after every 12 rounds</label>
-<section id="history" hidden><h2>Previous favourites</h2><div id="past"></div></section></section>
+<details id="history" hidden><summary>Previous favourites</summary><div id="past"></div></details></section>
 <section hidden id="work" class="panel" aria-live="polite"><i class="mark"></i><h1 id="loading">Preparing portraits</h1>
 <p id="stage"></p><progress id="generation" aria-label="Portraits generated"></progress>
 <p class="note">Comparisons open automatically as portraits become ready.</p></section>
@@ -178,6 +173,7 @@ canvas{position:absolute;right:-1%;top:0;width:35%;height:88px;margin:0}
 <p id="prediction"></p><p id="winRates"></p>
 <p>Duet records predictions before you choose. Equal, Neither and undecided predictions are excluded from accuracy. Love counts once here. Small samples can be misleading.</p>
 </details>
+<button id="retry" hidden onclick="send({token:state.token,action:'retry'})">Retry generation</button>
 <p id="msg" role="alert"></p><button id="erase" hidden>Delete session & start over</button></main>
 <dialog id="saved" aria-labelledby="galleryTitle">
 <div class="spread"><h2 id="galleryTitle">My gallery</h2><form method="dialog"><button>Close</button></form></div>
@@ -202,7 +198,7 @@ for(let side of [-1,1]){
  }
 }
 const $=id=>document.getElementById(id)
-let state,busy=false,results=false,start
+let state,busy=false,start
 const savedKeys=new Set()
 function preview(src,title){
  $('viewerTitle').textContent=title
@@ -264,7 +260,7 @@ $('collection').onclick=async()=>{
 let timer
 function progress(){
  const bar=$('generation')
- $('loading').textContent=state.target===12?'Refining your pick':state.round?'Next pair coming up':'Creating your portraits'
+ $('loading').textContent=state.failed?'Generation paused':state.round?'Next pair coming up':'Creating your portraits'
  $('stage').textContent=state.stage+' · '+state.done+' / '+state.target+' ready'
  bar.max=state.target
  if(state.stage==='Loading models')bar.removeAttribute('value')
@@ -296,18 +292,12 @@ async function send(data,poll=false){
  if(!poll)$('feedback').textContent=data.action==='bad_render'?'Bad render skipped · No vote recorded':data.action?.startsWith('love_')?'♥ Love saved · 4× weight':''
  state=res
  localStorage.setItem('duet',res.token)
- if(data.action==='refine'||before?.batch!==res.batch)results=false
- if(res.failed)$('msg').textContent='Generation stopped early. Check the server output.'
+ $('retry').hidden=!res.failed
+ if(res.failed)$('msg').textContent='Generation paused. Retry to keep your current choices.'
  insights(res.learning)
- if(res.waiting)progress()
- else if(poll&&!before.waiting&&res.running&&before.pair.join()===res.pair.join())background()
+ if(res.waiting&&!res.champion)progress()
+ else if(poll&&before.champion===res.champion&&before.failed===res.failed&&before.pair.join()===res.pair.join())background()
  else render()
- if(res.champion&&!res.running&&!res.failed&&!res.pair.length&&res.round===12&&$('auto').checked){
-   setTimeout(()=>{
-     if(state===res&&!busy&&$('auto').checked)
-       send({token:res.token,action:'refine',key:res.champion})
-   },0)
- }
  }catch(e){$('msg').textContent=e.message;if(!state){$('work').hidden=true;$('setup').hidden=false}}
  finally{
    if(!poll){busy=false;$('begin').disabled=false}
@@ -335,7 +325,7 @@ function insights(info){
  const lines=[]
  const {opening,duels,strategies}=info
  if(opening)lines.push('Opening predictions correct on '+opening.hits+' of '+opening.n+' choices (chance averages 50%).')
- if(duels)lines.push('Refinement predictions correct on '+duels.hits+' of '+duels.n+'. Always keeping the favourite would score '+duels.kept+' of '+duels.n+'.')
+ if(duels)lines.push('Challenger predictions correct on '+duels.hits+' of '+duels.n+'. Always keeping the favourite would score '+duels.kept+' of '+duels.n+'.')
  $('prediction').textContent=lines.join(' ')||'No scored predictions yet.'
  const rates=[]
  for(const [key,name] of [['guided','Guided'],['probe','Similar traits'],['explore','Exploration']]){
@@ -345,35 +335,31 @@ function insights(info){
  $('winRates').textContent=rates.length?'Challenger wins · '+rates.join(' · '):''
 }
 function background(){
- $('background').textContent=state.running?'Building your next comparisons · '+state.done+' of '+state.target:''
+ $('background').textContent=state.running&&!state.waiting?'Preparing more portraits…':''
 }
-function vote(action,key){if(state&&!state.legacy&&!results&&!state.waiting&&state.pair.length&&!document.querySelector('dialog[open]'))send({token:state.token,round:state.round,batch:state.batch,pair:state.pair,action,key})}
+function vote(action,key){if(state&&!state.legacy&&!state.waiting&&state.pair.length&&!document.querySelector('dialog[open]'))send({token:state.token,round:state.round,batch:state.batch,pair:state.pair,action,key})}
 function render(){
  $('work').hidden=true
  background()
  $('erase').disabled=false
- const done=!state.pair.length,show=done||results
  $('setup').hidden=true;$('game').hidden=false;$('erase').hidden=false
- $('heading').textContent=show?'Your top picks':'Which do you prefer?'
  const duel=Boolean(state.champion)
- $('autoLabel').hidden=!duel
- if(duel)$('heading').textContent=show?'Your favourite':'Keep or replace?'
+ $('heading').textContent=duel?'Keep or replace?':'Which do you prefer?'
  $('neither').hidden=duel
- $('hint').textContent=show&&state.best.length?'Refine a portrait to keep it as your favourite and compare it with 12 challengers.':''
+ $('choices').hidden=state.waiting
  $('history').hidden=!state.winners.length
- $('past').innerHTML=state.winners.map((k,i)=>`<div><button class="preview" onclick="preview('/image/${state.archive}/${k}','Generation ${i+1}')"><img alt="View favourite from generation ${i+1}" src="/image/${state.archive}/${k}">Gen ${i+1}</button>${saveButton(k)}</div>`).join('')
- $('count').textContent='Generation '+(state.winners.length+1)+' · '+state.round+' of '+state.total+' comparisons'+(done?' · Set complete':'')
- $('bar').max=state.total;$('bar').value=state.round
- $('compare').hidden=show;$('toggle').hidden=done||(!show&&!state.best.length)
- $('toggle').textContent=show?'Keep comparing':'View top picks'
- $('pair').innerHTML=state.pair.map((k,i)=>{
+ if($('past').childElementCount!==state.winners.length)$('past').innerHTML=state.winners.map((k,i)=>`<div><button class="preview" onclick="preview('/image/${state.archive}/${k}','Previous favourite ${i+1}')"><img loading="lazy" alt="View previous favourite ${i+1}" src="/image/${state.archive}/${k}">Favourite ${i+1}</button>${saveButton(k)}</div>`).join('')
+ $('count').textContent=state.round+(state.round===1?' comparison':' comparisons')
+ const portraits=state.waiting?[state.champion,null]:state.pair
+ $('pair').innerHTML=portraits.map((k,i)=>{
+   if(!k)return `<div><div class="next" role="status">${state.failed?'Generation paused':'Preparing challenger…<progress aria-label="Preparing challenger"></progress>'}</div></div>`
    const side=i?'right':'left'
    const label=duel?(i?'Challenger':'Favourite'):(i?'Choose →':'← Choose')
-   return `<div><button class="pick" onclick="vote('${side}')"><img draggable="false" alt="${side} portrait" src="/image/${state.batch}/${k}"><span>${label}</span></button>
-   <button class="love" aria-label="Love ${side} portrait, four times weight" onclick="vote('love_${side}')"><b>♥</b> Love</button>${saveButton(k)}
+   return `<div><button class="pick" ${state.waiting?'disabled':''} onclick="vote('${side}')"><img draggable="false" alt="${side} portrait" src="/image/${state.batch}/${k}"><span>${label}</span></button>
+   <button class="love" ${state.waiting?'disabled':''} aria-label="Love ${side} portrait, four times weight" onclick="vote('love_${side}')"><b>♥</b> Love</button>${saveButton(k)}
    ${duel&&!i?'':`<button class="report" title="Replace without voting" aria-label="Bad render on the ${side}. Replace without voting" onclick="vote('bad_render','${k}')">Bad render</button>`}</div>`
  }).join('')
- $('gallery').innerHTML=show?(state.best.map(k=>`<div><button ${state.running?"disabled":""} onclick="send({token:state.token,action:'refine',key:'${k}'})"><img alt="Preferred portrait" src="/image/${state.batch}/${k}"><span>${k===state.champion?'★ Favourite · ':''}${state.running?"Generating…":"Refine →"}</span></button>${saveButton(k)}</div>`).join('')||'<p>No clear preference yet.</p>'):''
+
 }
 $('setup').oninput=()=>{
  const fields=$('setup').elements

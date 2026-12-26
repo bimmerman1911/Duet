@@ -45,8 +45,7 @@ def rank(features, history, rng, preference=None, *, trait_scores=None, champion
     best = sorted(wins-rejected,key=lambda i:-mean[i])
     free = sorted(set(range(n))-seen-set(excluded))
     if champion is not None:
-        # A previous favourite also remains unavailable after being dethroned.
-        free = [i for i in free if i not in (0,champion)]
+        free = [i for i in free if i!=champion]
         def improvement(i):
             gap = mean[i]-mean[champion]
             sd = np.sqrt(max(1e-10,cov[i,i]+cov[champion,champion]-2*cov[i,champion]))

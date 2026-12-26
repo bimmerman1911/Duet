@@ -104,17 +104,22 @@ class LearningTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            learning.publish(root,{},0)
+            learning.publish(root,{},0,target=2)
             calls = []
 
             class Vector(np.ndarray):
+                def clone(self):
+                    return self.copy()
+
                 def norm(self,dim=None,keepdim=False):
                     return np.linalg.norm(self,axis=dim,keepdims=keepdim)
 
             # Simulate the CPU and GPU components, keeping the real worker loop.
             transformers = MagicMock()
             model = transformers.CLIPModel.from_pretrained.return_value.eval.return_value
-            model.visual_projection.return_value = np.array([[1.,0.],[1.,0.]]).view(Vector)
+            model.visual_projection.side_effect = [
+                np.array([[1.,0.],v]).view(Vector) for v in ([1.,0.],[.6,-.8],[.8,.6])
+            ]
             pipeline = MagicMock()
             def inference(prompt,**kwargs):
                 calls.append(prompt)
@@ -128,19 +133,31 @@ class LearningTests(unittest.TestCase):
             pipeline.side_effect = inference
             with patch.dict(os.environ,DUET_OUTPUT=tmp), \
                  patch.dict('sys.modules',dict(torch=MagicMock(),transformers=transformers)), \
-                 patch('sys.argv',['generate.py','--device','cpu','--gender','women','--count','2']), \
+                 patch('sys.argv',['generate.py','--stream','--device','cpu','--gender','women','--count','2']), \
                  patch.object(generate,'load_pipeline') as load, \
                  patch.object(generate,'Screen') as screen, \
                  patch.object(generate,'text_vectors',return_value=np.eye(2)[::-1]), \
                  patch('builtins.print'):
                 load.return_value.to.return_value = pipeline
-                generate.main()
+                # Simulate the idle timeout after the additional slot is filled.
+                wait=generate.next_target
+                with patch.object(generate,'next_target',side_effect=lambda f,i:wait(f,i,0)):
+                    generate.main()
                 self.assertEqual(screen.return_value.accepts.call_count,3)
             records = sorted((json.loads(f.read_text()) for f in root.glob('*.json')),
                              key=lambda r:r['seed'])
             self.assertEqual([r['learned_at'] for r in records],[0,1,1])
             self.assertEqual([r['strategy'] for r in records],['explore','guided','guided'])
             self.assertEqual([r['prompt'] for r in records],calls)
+
+    def test_warm_worker(self):
+        import generate
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            learning.publish(root,{},0,target=4)
+            with patch('generate.time.sleep',side_effect=lambda _:learning.publish(root,{},2,target=5)):
+                self.assertEqual(generate.next_target(root/'.learning',4),5)
+            self.assertEqual(generate.next_target(root/'.learning',5,0),5)
 
     def test_simulation(self):
         from simulate import benchmark

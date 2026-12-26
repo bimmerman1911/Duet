@@ -11,20 +11,27 @@ root=Path(os.environ['DUET_OUTPUT'])
 def arg(k): return sys.argv[sys.argv.index(k)+1]
 assert '--quality' not in sys.argv
 assert [sys.argv[i+1] for i,x in enumerate(sys.argv) if x=='--mood']==(['sweet','happy'] if Path('moods').exists() else [])
-if '--from-pick' in sys.argv:
-    assert (Path(os.environ['DUET_INPUT'])/(arg('--from-pick')+'.jpg')).exists()
-    if Path('fail').exists(): sys.exit(1)
-else:
-    assert arg('--age')=='20' and arg('--max-age')=='42'
-    Path('received').write_text(arg('--gender'))
+assert '--stream' in sys.argv and '--from-pick' not in sys.argv
+assert arg('--age')=='20' and arg('--max-age')=='42'
+Path('received').write_text(arg('--gender'))
+if Path('fail').exists(): sys.exit(1)
 print('GENERATING')
-for i in range(int(arg('--count'))):
+i=int(arg('--offset'))
+while True:
+    state=json.loads((root/'.learning').read_text())
+    if i>=state['target']:
+        if Path('exit').exists(): break
+        time.sleep(.005)
+        continue
     f=root/(uuid.uuid4().hex+'.json')
     f.with_suffix('.jpg').touch()
-    f.write_text(json.dumps(dict(screen='clothed-v1',features=[i/30,1],
+    tmp=f.with_suffix('.tmp')
+    tmp.write_text(json.dumps(dict(screen='clothed-v1',features=[i/30,1],
         traits={'face':str(i%3)},strategy='guided')))
-    if i==1:
-        while Path('pause').exists(): time.sleep(.02)
+    tmp.replace(f)
+    i+=1
+    if i==2:
+        while Path('pause').exists(): time.sleep(.01)
 """
 
 class Test(unittest.TestCase):
@@ -195,10 +202,10 @@ class Test(unittest.TestCase):
                     self.assertEqual(skipped['learning'],check['learning'])
                     folder=app.root/check['batch']
                     plan=json.loads((folder/'.learning').read_text())
-                    self.assertEqual((plan['target'],plan['consumed']),(31,1))
+                    self.assertEqual((plan['target'],plan['consumed']),(5,1))
                     Path('pause').unlink()
                     check=wait_check(lambda x:not x['running'])
-                    self.assertEqual(check['done'],30)
+                    self.assertEqual(check['ready'],4)
                     self.assertNotIn(first[0],check['pair'])
                     self.assertEqual(check['pair'][1],first[1])
                     for action in ('bad_render','love_right'):
@@ -210,11 +217,20 @@ class Test(unittest.TestCase):
                     self.assertEqual(check['learning']['votes'],0)
                     self.assertEqual(post(token=check['token'])['pair'],check['pair'])
                     check=wait_check(lambda x:not x['running'])
-                    self.assertEqual(check['done'],30)
-                    self.assertEqual(len(list(folder.glob('*.json'))),32)
+                    self.assertEqual(check['ready'],4)
+                    self.assertEqual(len(list(folder.glob('*.json'))),6)
                     voted=post(**dict(report(check,0),action='left'))
                     self.assertEqual(voted['learning']['votes'],1)
-                    self.assertEqual(voted['best'],[held])
+                    self.assertEqual(voted['champion'],held)
+                    self.assertEqual(voted['pair'][0],held)
+                    self.assertNotIn('best',voted)
+                    # Migrate an old opening round from its latest choice.
+                    body=json.loads(app.db.execute('SELECT body FROM sessions WHERE token=?',(check['token'],)).fetchone()[0])
+                    for k in ('champion','continuous'):
+                        body.pop(k)
+                    body['pair']=[]
+                    app.save(check['token'],body)
+                    self.assertEqual(post(token=check['token'])['champion'],held)
                     post(token=check['token'],action='delete')
                     Path('pause').touch()
                     Path('moods').touch()
@@ -254,70 +270,63 @@ class Test(unittest.TestCase):
                     self.assertEqual(post(token=token)['learning']['votes'],1)
                     Path('pause').unlink()
                     r=until(lambda x:not x['running'])
-                    self.assertEqual(r['done'],30)
-                    args=dict(token=token,action='refine',key=r['best'][0])
-                    Path('fail').touch()
-                    post(**args)
-                    self.assertTrue(until(lambda x:not x['running'])['failed'])
-                    self.assertTrue((app.root/batch).exists())
-                    Path('fail').unlink()
-                    other=post(**opts)
-                    for _ in range(150):
-                        if not post(token=other['token'])['running']: break
-                        time.sleep(.02)
-                    post(**args)
-                    r=until(lambda x:not x['running'])
-                    self.assertEqual(r['done'],12)
-                    self.assertFalse((app.root/batch).exists())
-                    self.assertEqual(len(r['pair']),2)
-                    self.assertEqual(r['winners'],[args['key']])
-                    archive=r['archive']
-                    champ=args['key']
-                    challengers=set()
-                    for i in range(12):
+                    self.assertEqual(r['ready'],3)
+                    self.assertEqual(r['pair'][0],kept)
+                    self.assertEqual(c.post('/play',json={'token':token,'action':'refine'}).status_code,400)
+                    folder=app.root/batch
+                    champ=kept
+                    seen=set()
+                    worker=app.refine.jobs[token]['process'].pid
+                    for i in range(1,55):
+                        self.assertEqual(r['round'],i)
+                        self.assertNotIn('best',r)
                         self.assertEqual(r['pair'][0],champ)
-                        if i==11:
-                            original=r
+                        self.assertNotIn(r['pair'][1],seen)
+                        self.assertEqual(post(token=token)['pair'],r['pair'])
+                        if i==12:
                             self.assertEqual(c.post('/play',json=report(r,0)).status_code,400)
-                            before=json.loads(app.db.execute(
-                                'SELECT body FROM sessions WHERE token=?',(token,)).fetchone()[0])
+                            before=r
                             r=post(**report(r,1))
-                            self.assertTrue(r['waiting'])
-                            r=until(lambda x:not x['running'])
-                            after=json.loads(app.db.execute(
-                                'SELECT body FROM sessions WHERE token=?',(token,)).fetchone()[0])
-                            for field in ('history','learning','preference','champion'):
-                                self.assertEqual(before[field],after[field])
-                            self.assertEqual(r['round'],11)
-                            self.assertEqual(r['pair'][0],champ)
-                            self.assertNotEqual(original['pair'][1],r['pair'][1])
-                            self.assertEqual(r['done'],12)
-                        challengers.add(r['pair'][1])
-                        action='love_right' if i==3 else 'left'
-                        if i==3:
+                            self.assertEqual(r['learning'],before['learning'])
+                            self.assertNotEqual(r['pair'][1],before['pair'][1])
+                            self.assertEqual(r['round'],i)
+                        seen.add(r['pair'][1])
+                        action='love_right' if i in (3,23,48) else 'tie' if i==7 else 'left'
+                        if action=='love_right':
                             champ=r['pair'][1]
-                        r=post(token=token,action=action,batch=r['batch'],round=i,pair=r['pair'])
+                        r=post(token=token,action=action,batch=batch,round=i,pair=r['pair'])
+                        if r['waiting']:
+                            r=until(lambda x:x['pair'])
                         self.assertEqual(r['champion'],champ)
-                    self.assertEqual(len(challengers),12)
-                    self.assertEqual(r['learning']['votes'],13)
-                    self.assertEqual(r['learning']['strategies']['guided'],dict(wins=1,n=12))
-                    self.assertEqual(post(token=token)['learning'],r['learning'])
-                    self.assertFalse(r['pair'])
-                    self.assertEqual(r['best'][0],champ)
-                    post(token=token,action='refine',key=champ)
+                        self.assertEqual(r['batch'],batch)
+                        self.assertEqual(app.refine.jobs[token]['process'].pid,worker)
                     r=until(lambda x:not x['running'])
-                    self.assertEqual(r['winners'],[args['key'],champ])
-                    self.assertEqual(r['learning']['votes'],13)
-                    plan=json.loads((app.root/r['batch']/'.learning').read_text())
-                    self.assertEqual(plan['profile']['votes'],13)
-                    self.assertEqual(r['pair'][0],champ)
-                    self.assertEqual(c.get('/image/'+archive+'/'+args['key']).status_code,200)
-                    Path('pause').touch()
-                    pending=post(token=token,action='refine',key=r['champion'])
-                    self.assertTrue(pending['waiting'])
+                    self.assertEqual(r['learning']['votes'],55)
+                    self.assertEqual(r['learning']['strategies']['guided'],dict(wins=3,n=53))
+                    self.assertEqual(len(r['winners']),3)
+                    self.assertEqual(r['winners'][0],kept)
+                    self.assertLess(len(list(folder.glob('*.json'))),16)
+                    archive=r['archive']
+                    self.assertEqual(c.get('/image/'+archive+'/'+kept).content,b'portrait')
+                    # Idle exit, failed restart and retry do not change the live pair.
+                    Path('exit').touch()
+                    for _ in range(150):
+                        if not app.refine.busy(): break
+                        time.sleep(.01)
+                    self.assertFalse(app.refine.busy())
+                    Path('exit').unlink()
+                    Path('fail').touch()
+                    r=post(token=token,action='left',batch=batch,round=55,pair=r['pair'])
+                    failed=until(lambda x:x['failed'])
+                    self.assertEqual(failed['pair'],r['pair'])
+                    Path('fail').unlink()
+                    post(token=token,action='retry')
+                    resumed=until(lambda x:not x['running'])
+                    self.assertEqual(resumed['pair'],r['pair'])
+                    self.assertEqual(resumed['round'],56)
+                    self.assertFalse(resumed['failed'])
                     post(token=token,action='delete')
                     self.assertFalse(app.refine.busy())
-                    self.assertEqual(list(app.root.iterdir()),[app.root/other['batch']])
                     self.assertFalse((app.root/archive).exists())
                     import io, zipfile
                     self.assertEqual(c.get(url).content,b'portrait')
@@ -327,7 +336,7 @@ class Test(unittest.TestCase):
                     self.assertEqual(c.delete(url).status_code,204)
                     self.assertEqual(c.get('/gallery').json(),[])
                     self.assertFalse((app.root/r['batch']).exists())
-                    self.assertTrue((app.root/other['batch']).exists())
+                    self.assertEqual(list(app.root.iterdir()),[])
                     self.assertTrue(Path('data/legacy.jpg').exists())
                 app.db.close()
             finally:

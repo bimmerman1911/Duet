@@ -22,10 +22,21 @@ def text_vectors(processor, encoder):
     means = vectors.reshape(2,len(templates),-1).mean(dim=1)
     return means / means.norm(dim=-1, keepdim=True)
 
+def next_target(control, slot, idle_seconds=90):
+    """Keep weights warm briefly, without rendering anything while the queue is full."""
+    deadline=time.monotonic()+idle_seconds
+    while True:
+        target=json.loads(control.read_text())['target']
+        if target>slot or time.monotonic()>=deadline:
+            return target
+        time.sleep(.2)
+
+
 def main():
     p=argparse.ArgumentParser()
     p.add_argument('--device',choices=['cpu','xpu'],default='xpu')
     p.add_argument('--count',type=int,default=2)
+    p.add_argument('--stream',action='store_true')
     p.add_argument('--offset',type=int,default=0)
     p.add_argument('--gender',choices=['women','men','both'],default='both')
     p.add_argument('--age',type=int,default=35,choices=range(20,81))
@@ -67,24 +78,31 @@ def main():
     with torch.inference_mode():
         labels=text_vectors(processor,encoder)
         previous=[torch.tensor(meta["features"])] if meta else []
-        if meta and a.offset:
+        if (meta or a.stream) and a.offset:
             for path in root.glob('*.json'):
                 if available(path):
-                    previous.append(torch.tensor(json.loads(path.read_text())['features']))
+                    try:
+                        previous.append(torch.tensor(json.loads(path.read_text())['features']))
+                    except FileNotFoundError:
+                        # The server may have retired this comparison during startup.
+                        continue
         # Reuse the loaded pipeline when a bad render extends the current batch.
         i=a.offset
         target=i+a.count
         attempt=-1
+        retries=0
         while True:
             if i==target:
                 control=root/'.learning'
                 if not control.exists():
                     break
-                target=json.loads(control.read_text()).get('target') or target
+                target=(next_target(control,i) if a.stream else
+                        json.loads(control.read_text()).get('target') or target)
                 if i>=target:
                     break
             attempt+=1
-            if attempt >= 4*(target-a.offset):
+            retries+=1
+            if (a.stream and retries>12) or (not a.stream and attempt >= 4*(target-a.offset)):
                 raise SystemExit(f'Portrait screening limit reached: {i}/{target} saved')
             seed=a.seed+attempt
             rng=random.Random(seed)
@@ -119,11 +137,15 @@ def main():
             if not matches(g,*scores):
                 print('Retrying uncertain portrait',i+1,flush=True)
                 continue
-            if meta:
-                if any(float(vec @ other) >= .96 for other in previous):
+            if meta or a.stream:
+                reference=state.get('reference')
+                if (any(float(vec @ other) >= .96 for other in previous)
+                        or (reference and float(vec @ torch.tensor(reference)) >= .96)):
                     print('Retrying visually similar challenger',i+1,flush=True)
                     continue
                 previous.append(vec.clone())
+                if a.stream:
+                    previous=previous[-12:]
             key=uuid.uuid4().hex
             img.save(root/(key+'.jpg'),quality=94)
             record=dict(screen=VERSION,id=key,traits=traits,strategy=strategy,
@@ -132,6 +154,7 @@ def main():
             tmp.write_text(json.dumps(record))
             tmp.replace(root/(key+'.json'))
             i+=1
+            retries=0
             print('READY',key,flush=True)
 if __name__=='__main__':
     main()

@@ -151,46 +151,75 @@ def scores(s,pool,forecasts=None):
                 trait_scores=[learning.score(profile,r.get('traits',{})) for r in records],
                 forecasts=forecasts,excluded=s.get('bad',[]))
 
-def promote(token,s):
-    pending=s['pending']
-    if len(catalog(pending))<2:
-        return False
-    old=s['batch']
-    pool=catalog(old)
-    # Carry only a compact preference direction across batches.
-    vectors=[np.asarray(pool[k]['features']) for k in s['ids']]
-    pref=np.asarray(s.get('preference',np.zeros_like(vectors[0])),dtype=float)
-    for a,b,v in weighted(s['history']):
-        if v in ('left','right'):
-            pref += (vectors[a]-vectors[b])*(1 if v=='left' else -1)
-    winner=s.pop('selected')
-    s.pop('forecast',None)
-    if 'champion' not in s or winner!=s['ids'][s['champion']]:
-        s['learning']['streak']=0
+def archive_favourite(token,s,key):
+    if key in s.setdefault('winners',[]):
+        return
     archive=s.setdefault('archive',secrets.token_hex(16))
     (root/archive).mkdir(exist_ok=True)
     (root/archive/'.owner').write_text(hashlib.sha256(token.encode()).hexdigest())
     for ext in ('.jpg','.json'):
-        name=winner+ext
-        shutil.copyfile(root/old/name,root/archive/name)
-        shutil.copyfile(root/old/name,root/pending/name)
-    s.setdefault('winners',[]).append(winner)
-    s.pop('held',None)
-    s.pop('queued',None)
-    s.update(batch=s.pop('pending'),ids=[winner],champion=0,pair=[],history=[],total=12,bad=[],
-             preference=(pref/max(1,np.linalg.norm(pref))).tolist())
-    save(token,s)
-    clear(old)
-    return True
+        name=key+ext
+        shutil.copyfile(root/s['batch']/name,root/archive/name)
+    s['winners'].append(key)
 
-def finish(token):
-    if refine.jobs.get(token,{}).get('stopping'):
+
+def resume(s):
+    """Continue an older session from its explicit selection or latest winner."""
+    if s.get('continuous'):
         return
-    row=db.execute('SELECT body FROM sessions WHERE token=?',(token,)).fetchone()
-    if row:
-        s=json.loads(row[0])
-        if s.get('pending'):
-            promote(token,s)
+    chosen=s.pop('selected',None)
+    if chosen in s['ids']:
+        s['champion']=s['ids'].index(chosen)
+    elif 'champion' not in s:
+        for a,b,v in reversed(s['history']):
+            side=v.removeprefix('love_')
+            if side in ('left','right'):
+                s['champion']=a if side=='left' else b
+                break
+    if 'champion' in s and (not s['pair'] or s['pair'][0]!=s['champion']):
+        s['pair']=[]
+        s.pop('held',None)
+        s.pop('forecast',None)
+    s['continuous']=True
+
+
+def used(s):
+    seen=set(s.get('bad',[]))
+    for a,b,_ in s['history']:
+        seen.update((a,b))
+    if 'champion' in s:
+        seen.add(s['champion'])
+    return seen
+
+
+def compact(s,pool):
+    """Bound the GP and live portrait files without interrupting the generator."""
+    if len(s['history'])<24 and len(s['bad'])<16:
+        return
+    ids=s['ids']
+    vectors=[np.asarray(pool[k]['features']) for k in ids]
+    pref=np.asarray(s.get('preference',np.zeros_like(vectors[0])),dtype=float)
+    for a,b,v in weighted(s['history']):
+        if v in ('left','right'):
+            pref += (vectors[a]-vectors[b])*(1 if v=='left' else -1)
+    s['preference']=(pref/max(1,np.linalg.norm(pref))).tolist()
+    drop=used(s)
+    drop.discard(s.get('champion'))
+    keep=[i for i in range(len(ids)) if i not in drop]
+    if 'champion' in s:
+        s['champion']=keep.index(s['champion'])
+    if 'held' in s:
+        s['held'][1]=keep.index(s['held'][1])
+    s['retired']=s.get('retired',0)+len(drop)
+    s['prune']=[ids[i] for i in drop]
+    s.update(ids=[ids[i] for i in keep],history=[],bad=[])
+
+
+def prune(s):
+    # The committed session lists retired files so a crash cannot resurrect them.
+    for key in s.pop('prune',[]):
+        for ext in ('.json','.jpg'):
+            (root/s['batch']/(key+ext)).unlink(missing_ok=True)
 
 
 @app.post('/play')
@@ -211,9 +240,7 @@ async def play(d:dict):
             raise HTTPException(400,'Unknown portrait mood.')
         token=secrets.token_urlsafe(24)
         s=dict(screen=VERSION,moods=list(dict.fromkeys(moods)),batch=secrets.token_hex(16),low=low,high=high,gender=d['gender'],
-               ids=[],pair=[],history=[],total=30)
-        refine.start(token,s['batch'],s)
-        save(token,s)
+               ids=[],pair=[],history=[],continuous=True)
     else:
         row=db.execute('SELECT body FROM sessions WHERE token=?',(token,)).fetchone()
         if not row:
@@ -241,36 +268,10 @@ async def play(d:dict):
             for a,b,v in s['history']:
                 left,right=(old[s['ids'][i]]['traits'] for i in (a,b))
                 learning.observe(s['learning'],left,right,v,duel='champion' in s)
-    if action=='refine':
-        if refine.busy() or s.get('pending'):
-            raise HTTPException(409,'Wait for the current batch to finish.')
-        key=d.get('key')
-        active=catalog(s['batch'])
-        _,best=scores(s,active)
-        if key not in [s['ids'][i] for i in best[:3]]:
-            raise HTTPException(400,'Choose a current top pick.')
-        s['selected']=key
-        s['pending']=secrets.token_hex(16)
-        refine.start(token,s['pending'],s,key,active[key].get('traits',{}))
-        save(token,s)
-        refine.jobs[token]['task'].add_done_callback(lambda _: finish(token))
-        job=refine.jobs[token]
-        running=True
-    failed=False
-    if s.get('pending') and 'selected' not in s:
-        # A pre-upgrade worker did not record its source. Preserve the active batch.
-        clear(s.pop('pending'))
-        failed=True
-    if s.get('pending'):
-        pending=s['pending']
-        promoted=promote(token,s)
-        if not promoted and running:
-            return dict(token=token,waiting=True,running=True,stage=job['stage'],
-                        done=len(catalog(pending)),target=12,pair=[],best=[])
-        elif not promoted:
-            s.pop('selected',None)
-            clear(s.pop('pending'))
-            failed=True
+    if action not in (None,'left','right','love_left','love_right','tie','neither','bad_render','retry'):
+        raise HTTPException(400,'Unknown action. Refresh Duet.')
+    resume(s)
+    prune(s)
     pool=catalog(s['batch'])
     ids=s['ids']
     known=set(ids)
@@ -283,7 +284,7 @@ async def play(d:dict):
     skipped=action=='bad_render'
     bad=s.setdefault('bad',[])
     if voted or skipped:
-        if not s['pair'] or d.get('round')!=len(s['history']) or d.get('batch')!=s['batch']:
+        if not s['pair'] or d.get('round')!=profile.get('votes',0) or d.get('batch')!=s['batch']:
             raise HTTPException(409,'Refresh to resume.')
         # Skips keep the same round number. Reject a vote for a superseded pair.
         current=[ids[i] for i in s['pair']]
@@ -303,12 +304,18 @@ async def play(d:dict):
     if voted:
         learning.observe(profile,traits(a),traits(b),action,s.pop('forecast',None),duels,
                          pool[ids[b]].get('strategy'))
-        if duels and action in ('right','love_right'):
-            s['champion']=s['pair'][1]
+        side=action.removeprefix('love_')
+        if side in ('left','right'):
+            if duels and side=='right':
+                archive_favourite(token,s,ids[a])
+            s['champion']=a if side=='left' else b
         s['history'].append([*s['pair'],action])
         s['pair']=[]
+    if voted or skipped:
+        compact(s,pool)
+        ids=s['ids']
     forecasts=[]
-    pair,best=scores(s,pool,forecasts)
+    pair=scores(s,pool,forecasts)[0] if not s['pair'] else []
     if not s['pair'] and pair:
         if 'held' in s:
             side,kept=s.pop('held')
@@ -320,35 +327,31 @@ async def play(d:dict):
             s['forecast']='left' if forecasts[a]>forecasts[b] else 'right'
         else:
             s.pop('forecast',None)
-    produced=len(ids)-int(duels)
-    done=produced-len(bad)
-    if (voted or skipped) and running:
-        consumed=len(s['history'])*(1 if duels else 2)+len(bad)
-        learning.publish(root/s['batch'],profile,consumed,traits(s['champion']) if duels else None,
-                         target=s['total']+len(bad))
-    # A report can arrive after the worker exited or during its final write.
-    # Top up only the missing slots, never retry a failed worker in a loop.
+    duels='champion' in s
+    champ=ids[s['champion']] if duels else None
+    ready=len(ids)-len(used(s))
+    produced=s.get('retired',0)+len(ids)
+    consumed=produced-ready
+    target=consumed+(3 if duels else 4)
+    needs_more=produced<target
+    failed=needs_more and not running and job.get('stage')=='Failed' and action!='retry'
     queued=False
-    needs_refill=s.pop('queued',False) or skipped or job.get('stage')=='Complete'
-    if bad and done<s['total'] and not running and needs_refill:
-        if refine.busy():
-            queued=True
-            s['queued']=True
-        else:
-            source=ids[s['champion']] if duels else None
-            refine.start(token,s['batch'],s,source,traits(s['champion']) if duels else None,
-                         offset=produced)
-            job=refine.jobs[token]
+    if needs_more and not running and not failed:
+        queued=refine.busy()
+        if not queued:
+            job=refine.start(token,s,produced,target)
             running=True
+    if running and (voted or skipped or not job.get('published')):
+        learning.publish(root/s['batch'],profile,consumed,traits(s['champion']) if duels else None,
+                         target=target,reference=pool[champ]['features'] if duels else None)
+        job['published']=True
     save(token,s)
-    active=running or queued
-    failed=failed or (not active and done<s['total'])
-    count=s['total'] if active else done
-    return dict(token=token,batch=s['batch'],running=active,waiting=active and not s['pair'],
-                stage='Waiting for generator' if queued else job.get('stage','Complete'),
-                done=done,target=s['total'],failed=failed,
+    prune(s)
+    needed=1 if duels else 2
+    return dict(token=token,batch=s['batch'],running=needs_more and (running or queued),
+                waiting=not s['pair'],failed=failed,
+                stage='Waiting for generator' if queued else job.get('stage','Ready'),
+                done=min(ready,needed),target=needed,ready=ready,
                 learning=learning.summary(profile),
                 archive=s.get('archive'),winners=s.get('winners',[]),
-                champion=ids[s['champion']] if duels else None,
-                round=len(s['history']),pair=[ids[i] for i in s['pair']],
-                best=[ids[i] for i in best[:3]],total=count if duels else count//2)
+                champion=champ,round=profile.get('votes',0),pair=[ids[i] for i in s['pair']])

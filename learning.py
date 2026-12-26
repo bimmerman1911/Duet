@@ -121,10 +121,10 @@ def summary(profile):
                 less=sorted(r for r in signals if r[0]<0)[:3])
 
 
-def publish(folder, profile, consumed, favourite=None, target=None):
+def publish(folder, profile, consumed, favourite=None, target=None, reference=None):
     """Publish a consistent snapshot between GPU requests, never during inference."""
     tmp = folder/'.learning.tmp'
-    tmp.write_text(json.dumps(dict(profile=profile,consumed=consumed,favourite=favourite,target=target)))
+    tmp.write_text(json.dumps(dict(profile=profile,consumed=consumed,favourite=favourite,target=target,reference=reference)))
     tmp.replace(folder/'.learning')
 
 
@@ -133,7 +133,7 @@ def snapshot(folder, slot, duel, wait=30):
     if not path.exists():
         return {}
     # Leave room for votes to steer new requests. After an idle interval allow
-    # the batch to finish, including when a browser closes or views top picks.
+    # a finite CLI batch to finish even if no more votes arrive.
     while True:
         state = json.loads(path.read_text())
         if slot-state['consumed'] < (3 if duel else 4) or time.time()-path.stat().st_mtime >= wait:
