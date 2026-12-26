@@ -2,6 +2,7 @@ from tempfile import SpooledTemporaryFile
 from zipfile import ZipFile
 from fastapi import Depends, Request
 from fastapi.responses import Response, JSONResponse, StreamingResponse
+import base64
 import hashlib
 import json
 import secrets
@@ -14,6 +15,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 
 import refine
+import views
 import learning
 from safety import VERSION
 from engine import rank, weighted
@@ -37,6 +39,84 @@ def gallery_owner(request:Request):
         raise HTTPException(403,'Enable cookies and reload Duet.')
     return hashlib.sha256(cookie.encode()).hexdigest()
 
+
+def gallery_cache(owner,key):
+    return root.parent/'gallery_views'/owner/key
+
+
+def session_source(session,key):
+    if session.get('screen')!=VERSION:
+        raise HTTPException(404)
+    if key in session.get('ids',[]):
+        batch=session.get('batch')
+    elif key in session.get('winners',[]):
+        batch=session.get('archive')
+    else:
+        raise HTTPException(404)
+    if not batch or not available(root/batch/key):
+        raise HTTPException(404)
+    return root/batch/key
+
+
+@app.post('/views/{key}')
+async def alternate_views(key:str,d:dict,request:Request):
+    # No uploads or caller-supplied paths. Only Duet portraits in this session
+    # or the requesting browser's gallery can be used as a reference.
+    if len(key)!=32 or not key.isalnum():
+        raise HTTPException(404)
+    action=d.get('action')
+    if action not in ('start','status','cancel'):
+        raise HTTPException(400,'Unknown view action.')
+    if d.get('gallery'):
+        owner=gallery_owner(request)
+        row=db.execute('SELECT jpeg FROM gallery WHERE owner=? AND key=?',(owner,key)).fetchone()
+        if not row:
+            raise HTTPException(404)
+        scope=('gallery',owner,key)
+        folder=gallery_cache(owner,key)/views.CACHE
+        jpeg=row[0]
+        record={}
+    else:
+        token=str(d.get('token'))
+        row=db.execute('SELECT body FROM sessions WHERE token=?',(token,)).fetchone()
+        if not row:
+            raise HTTPException(404)
+        session=json.loads(row[0])
+        source=session_source(session,key)
+        scope=('session',token,key)
+        folder=root/session['batch']/'views'/key/views.CACHE
+        jpeg=source.with_suffix('.jpg').read_bytes()
+        record=json.loads(source.with_suffix('.json').read_text())
+    job=refine.view_job
+    same=job.get('scope')==scope
+    if action=='cancel':
+        if same and job['running'] and d.get('job')==job['id']:
+            await refine.stop(job)
+        return Response(status_code=204)
+    ready={i:folder/f'{i}.jpg' for i in range(len(views.POSES)) if (folder/f'{i}.jpg').is_file()}
+    if action=='start' and len(ready)<len(views.POSES) and not (same and job['running']):
+        if job.get('running'):
+            raise HTTPException(409,'Another portrait is loading. Try again shortly.')
+        folder.mkdir(parents=True,exist_ok=True)
+        (folder/'source.jpg').write_bytes(jpeg)
+        (folder/'source.json').write_text(json.dumps({k:record.get(k) for k in ('age','gender','traits')}))
+        job=refine.start_views(folder,scope)
+        same=True
+    known=d.get('known',[])
+    if not isinstance(known,list):
+        known=[]
+    running=same and job['running']
+    stage=job['stage'] if same else 'Stopped'
+    if len(ready)==len(views.POSES):
+        stage='All views ready'
+    elif not running and stage=='Finished checking views':
+        stage='Some views did not pass the checks.'
+    return JSONResponse(dict(job=job['id'] if same else None,running=running,stage=stage,
+        names=[p[0] for p in views.POSES],ready=list(ready),
+        images={i:base64.b64encode(path.read_bytes()).decode('ascii')
+                for i,path in ready.items() if i not in known}),headers=private)
+
+
 @app.get('/gallery')
 async def saved(request:Request):
     cookie=request.cookies.get('duet_gallery') or secrets.token_hex(32)
@@ -52,21 +132,28 @@ async def collect(key:str,d:dict,owner:str=Depends(gallery_owner)):
     if not row:
         raise HTTPException(404)
     session=json.loads(row[0])
-    if key in session.get('ids',[]):
-        batch=session.get('batch')
-    elif key in session.get('winners',[]):
-        batch=session.get('archive')
-    else:
-        raise HTTPException(404)
-    if not batch or not available(root/batch/key):
-        raise HTTPException(404)
+    source=session_source(session,key)
+    cached=root/session['batch']/'views'/key/views.CACHE
+    if cached.is_dir():
+        dest=gallery_cache(owner,key)/views.CACHE
+        dest.mkdir(parents=True,exist_ok=True)
+        for i in range(len(views.POSES)):
+            name=f'{i}.jpg'
+            if (cached/name).is_file():
+                shutil.copyfile(cached/name,dest/name)
     with db:
         db.execute('INSERT OR IGNORE INTO gallery VALUES (?,?,?)',
-                   (owner,key,(root/batch/(key+'.jpg')).read_bytes()))
+                   (owner,key,source.with_suffix('.jpg').read_bytes()))
     return Response(status_code=204)
 
 @app.delete('/gallery/{key}')
 async def discard(key:str,owner:str=Depends(gallery_owner)):
+    if len(key)!=32 or not key.isalnum():
+        raise HTTPException(404)
+    job=refine.view_job
+    if job.get('scope')==('gallery',owner,key) and job['running']:
+        await refine.stop(job)
+    shutil.rmtree(gallery_cache(owner,key),ignore_errors=True)
     with db:
         db.execute('DELETE FROM gallery WHERE owner=? AND key=?',(owner,key))
     return Response(status_code=204)
@@ -218,6 +305,10 @@ def compact(s,pool):
 def prune(s):
     # The committed session lists retired files so a crash cannot resurrect them.
     for key in s.pop('prune',[]):
+        directory=root/s['batch']/'views'/key
+        active=refine.view_job.get('running') and refine.view_job.get('folder')==directory/views.CACHE
+        if key not in s.get('winners',[]) and not active:
+            shutil.rmtree(directory,ignore_errors=True)
         for ext in ('.json','.jpg'):
             (root/s['batch']/(key+ext)).unlink(missing_ok=True)
 
@@ -253,6 +344,9 @@ async def play(d:dict):
     if job.get('stopping') and action!='delete':
         raise HTTPException(409,'Deleting session.')
     if action=='delete':
+        extra=refine.view_job
+        if extra.get('scope',())[:2]==('session',token) and extra['running']:
+            await refine.stop(extra)
         if running:
             await refine.stop(job)
         remove_session_files(token,s)

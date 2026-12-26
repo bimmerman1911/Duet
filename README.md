@@ -19,13 +19,28 @@ One local server process and one generator at a time. No authentication or TLS. 
 
 Tap a portrait, swipe or use the arrow keys. The first portrait you choose becomes your favourite on the left. Choose the challenger on the right to replace it immediately. Left or Equal keeps your favourite. Before you have a favourite, Equal or Neither brings up a fresh pair. **♥ Love** gives your choice four times the usual learning weight.
 
-Use **Bad render** below a distorted portrait to replace it without voting. Once you have a favourite only the challenger has this button. Skipping leaves the other portrait, preferences, prediction accuracy and comparison count unchanged.
+Use the flag on a distorted portrait to replace it without voting. Once you have a favourite only the challenger has this button. Skipping leaves the other portrait, preferences, prediction accuracy and comparison count unchanged.
 
 Expand **Previous favourites** to view or save portraits that lost their place. This history is for viewing only. Use Close, Escape or tap outside the viewer to return. You can close the page and come back in the same browser. An older session resumes from its chosen favourite or its most recent decisive vote.
 
 The worker prepares up to four initial portraits, then keeps up to three challengers available including the one shown. When the queue is full it stops rendering and releases the models after 90 idle seconds. A new choice automatically restarts generation as needed. If generation fails, **Retry generation** keeps your progress. CLIP cosine similarity of 0.96 or above against the current favourite at planning time or a recent portrait triggers a retry. This is a visual heuristic, not identity verification.
 
 To limit memory and disk use, Duet periodically summarises older comparisons and removes ordinary spent portraits. Your preference profile, current favourite, previous favourites and unseen portraits stay available. Deleting the session removes its working files and session history. Saved gallery copies remain. Files are in data/batches and sessions in data/local.sqlite. The standalone generate.py CLI writes to a separate library that the web app ignores.
+
+## See more
+
+After updating an existing installation, run this once from the Duet directory, then restart the server.
+
+    .venv/bin/python -m pip install 'opencv-python-headless>=4.12,<5'
+    bash start.sh
+
+Choose **See more** below a portrait or inside the viewer for a saved or previous favourite. Duet requests six small, fully clothed headshots from the original, covering a front view, smile, three-quarter angle, laugh, side view and serious expression. Tap a thumbnail or use the arrow keys to view a finished image. Original returns to the source. Closing the popup cancels remaining work and keeps finished views. Retry missing asks for just the empty slots.
+
+Extra views use 256 × 256 pixels and 14 steps. Regular portraits stay at 512 × 640 and 22 steps. The first run downloads several GB of additional model files. The comparison worker finishes its current inference and yields the GPU. The separate view worker computes the reference embedding once on the CPU and reuses it on the selected device. Normal generation resumes as needed. A view request does not cast a vote, update preferences or put alternate images into the challenger queue.
+
+The generator uses [IP-Adapter Plus Face for SD 1.5](https://huggingface.co/h94/IP-Adapter) with the existing Realistic Vision model. [YuNet](https://huggingface.co/opencv/face_detection_yunet) locates the face in the original and the variations. The reference crop is internal only. Each new view must pass the existing content screen and a local [SFace](https://huggingface.co/opencv/face_recognition_sface) similarity check. The worker allows up to three attempts per view and leaves a slot empty if none pass. Similarity is a heuristic. Features can shift, poses can repeat and matching can fail, particularly in profile or at small sizes.
+
+Only portraits in the active session, its history or the current browser's gallery can be used as references. Session view caches live under the session directory. Saving a portrait also copies any views already completed to its gallery cache. Removing a gallery item removes its gallery views. ZIP export still contains the original saved portraits. The viewer does not add a face embedding to the stored portrait metadata.
 
 ## Learning from choices
 

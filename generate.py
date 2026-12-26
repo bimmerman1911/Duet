@@ -27,6 +27,8 @@ def next_target(control, slot, idle_seconds=90):
     deadline=time.monotonic()+idle_seconds
     while True:
         target=json.loads(control.read_text())['target']
+        if (control.parent/'.yield').exists():
+            return slot
         if target>slot or time.monotonic()>=deadline:
             return target
         time.sleep(.2)
@@ -92,6 +94,8 @@ def main():
         attempt=-1
         retries=0
         while True:
+            if a.stream and (root/'.yield').exists():
+                break
             if i==target:
                 control=root/'.learning'
                 if not control.exists():

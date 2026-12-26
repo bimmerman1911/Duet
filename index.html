@@ -8,9 +8,7 @@
 [hidden],:is(p,div):empty:not(.mark){display:none!important}
 body{margin:0;color:var(--ink);background:var(--paper);font:16px/1.5 system-ui,sans-serif;letter-spacing:-.02em}
 button,input{font:inherit;color:inherit;accent-color:var(--blue)}
-button,.option{cursor:pointer;transition:background .18s,transform .18s,border-color .18s,color .18s}
-button{border:1px solid var(--line);border-radius:16px;background:white;min-height:48px;padding:12px 19px;font-weight:600;letter-spacing:-.02em}
-button:active{transform:scale(.975)}
+button,.option{cursor:pointer}
 button:disabled{opacity:.55;cursor:default}
 :focus-visible,label:has(input:focus-visible){outline:3px solid #8192ff;outline-offset:4px}
 main{width:min(1180px,91%);margin:auto;padding-bottom:40px}
@@ -44,7 +42,6 @@ legend small{font-weight:400;margin-left:6px}
 .ages label{display:flex;align-items:center;justify-content:space-between;flex:1;border:1px solid var(--line);border-radius:14px;padding:12px 14px;color:var(--muted);font-size:14px}
 .ages input{color:var(--ink);font-weight:600;font-size:17px;border:none;width:3.3em;background:transparent}
 .primary{display:flex;align-items:center;justify-content:space-between;background:var(--blue);color:white;width:100%;min-height:58px;border:0;padding:14px 22px}
-.primary b{font-size:23px;font-weight:400;line-height:1}
 .note{margin-top:13px;font-size:13px;text-align:center}
 #game,#work{max-width:840px;margin:34px auto;text-align:center}
 #game h1{margin:20px auto}
@@ -53,18 +50,14 @@ progress{width:100%;height:6px;border:0;border-radius:6px;overflow:hidden;backgr
 progress::-webkit-progress-bar{background:#e6e6f0}
 progress::-webkit-progress-value{background:var(--blue);transition:width .3s}
 progress::-moz-progress-bar{background:var(--blue)}
-#pair{align-items:flex-start;touch-action:pan-y;max-width:min(100%,calc(86svh + 30px));margin:20px auto 16px}
+#pair{touch-action:pan-y}
 #pair>div{flex:1;min-width:0}
 img{display:block;width:100%;height:auto;object-fit:contain}
 .pick{display:block;position:relative;width:100%;padding:0;border:0;overflow:hidden;border-radius:24px;background:#e6e6ed}
 .pick img{aspect-ratio:4/5;object-fit:contain;background:#e8e8ed}
 .pick span{position:absolute;bottom:14px;left:14px;background:#191923c9;color:white;font-size:14px;padding:7px 14px;border-radius:30px}
-.love{width:100%;margin-top:10px;background:#fff2f5;color:var(--pink);border-color:#f6d5e0}
-.love b{margin-right:6px;font-size:18px}
 .secondary{justify-content:center;gap:10px}
 .secondary button{min-width:110px;border-radius:30px}
-#erase,#help{background:none;border:none;color:var(--blue);font-size:14px;padding:10px}
-#erase{display:block;margin:10px auto;color:var(--muted);font-weight:450}
 #feedback{color:var(--pink);font-weight:600}
 #background{font-size:13px;margin:6px 0}
 #history{text-align:left;border-top:1px solid var(--line);margin-top:38px;padding-top:24px}
@@ -89,7 +82,7 @@ canvas{position:absolute;right:-1%;top:0;width:35%;height:88px;margin:0}
 .panel{padding:20px;border-radius:22px}fieldset,.ages{margin-bottom:22px}
 .ages label{padding:11px}.option{font-size:14px;padding:8px;gap:6px}
 #game{margin:24px auto}.row{gap:9px}.pick{border-radius:16px}.pick span{bottom:8px;left:8px;font-size:12px;padding:5px 10px}
-#pair{margin-top:16px}.love{padding:10px 4px}#past>div{flex:0 0 116px}
+#pair{margin-top:16px}#past>div{flex:0 0 116px}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 .save,#savedGrid button{width:100%}
@@ -109,7 +102,6 @@ canvas{position:absolute;right:-1%;top:0;width:35%;height:88px;margin:0}
 .signals section{padding:14px;border-radius:12px;background:#f3f4ff}
 .signals section+section{background:var(--paper)}
 .signals span{font-size:14px;display:block;margin-top:8px}
-.report{width:100%;background:transparent;color:var(--muted);font-size:14px;padding:8px 3px;margin-top:6px;border:0;text-decoration:underline;text-underline-offset:3px}
 #viewer{width:min(94vw,600px);max-width:94vw;max-height:94dvh;padding:14px;border-radius:22px;overflow:auto}
 #viewer .spread{position:sticky;top:0;background:white;gap:6px}
 #viewer h2{font-size:18px}
@@ -120,16 +112,155 @@ canvas{position:absolute;right:-1%;top:0;width:35%;height:88px;margin:0}
 .pick:disabled{opacity:1}
 .next{aspect-ratio:4/5;border-radius:20px;display:grid;place-content:center;background:#eceef9;gap:14px;padding:10px;font-size:14px;color:var(--blue)}
 .next progress{max-width:100%;width:120px}
+/* Actions use a shared focus ring, hit area and icon size across the site. */
+:root{--ink:#1c1d32;--paper:#f6f6fa;--muted:#60647b;--line:#e1e2ee;--blue:#4045d9;--pink:#b52459}
+body{background:radial-gradient(ellipse at 30% 0%,#eeefff,transparent 58vh),var(--paper)}
+button,.button{display:inline-flex;align-items:center;justify-content:center;gap:8px;line-height:1.2;font-size:14px;min-height:44px;padding:10px 16px;border:1px solid var(--line);border-radius:14px;box-shadow:0 2px 3px #20235205;background:white;text-decoration:none;font-weight:620;letter-spacing:-.01em;transition:box-shadow .16s,background .16s,transform .16s,border-color .16s}
+button:active:not(:disabled),.button:active{transform:scale(.97)}
+.ic{height:19px;width:19px;flex-shrink:0;stroke:currentColor;fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+#collection,#help{border-radius:24px;padding-inline:16px;gap:7px}
+#collection{color:var(--blue)}
+#help,.close{background:#f3f3fa}
+#help{color:var(--ink);background:transparent}
+#help .ic{color:var(--blue)}
+#collection .qty{border-radius:16px;min-width:21px;padding:4px 6px;background:#ededff;font-size:12px}
+header .row{gap:9px}
+header small{margin-right:12px}
+.primary,#download,.more{border:0;background:var(--blue);color:white;box-shadow:inset 0 1px #ffffff38,0 3px 8px #2c2d901f}
+.primary{min-height:54px;font-size:16px;padding:14px 20px;justify-content:space-between}
+.primary .ic{width:22px;height:22px}
+.option{border-radius:14px;font-weight:500;min-height:46px}
+.option:has(:checked){background:#f0f0ff;box-shadow:0 0 0 1px var(--blue) inset;color:#3436b7}
+#game{margin:22px auto 0}
+#game h1{font-size:clamp(29px,4.1vw,44px);margin:8px auto 0}
+#count{font-size:13px;font-weight:600;color:var(--blue)}
+#background,#feedback{margin:6px auto 0;font-size:13px}
+#pair{align-items:flex-start;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(10px,2.1vw,22px);max-width:min(100%,max(525px,calc(155svh - 556px)));margin:18px auto 16px}
+.card{background:white;border:1px solid #e6e6f0;box-shadow:0 8px 26px #25265309,0 2px 4px #25265306;border-radius:26px;padding:9px}
+.frame{position:relative}
+.pick,.next{border-radius:19px}
+.pick{cursor:pointer;min-height:0}
+.pick img{width:100%;aspect-ratio:4/5}
+.pick:after{content:'';position:absolute;inset:auto 0 0;height:26%;background:linear-gradient(transparent,#0b0d244d);pointer-events:none}
+.pick span{display:inline-flex;align-items:center;gap:6px;bottom:12px;left:12px;z-index:1;background:#19192ab8;backdrop-filter:blur(14px);border:1px solid #ffffff3d;font-size:13px;letter-spacing:0;padding:7px 12px}
+.pick span .ic{width:16px;height:16px}
+.frame>.save,.report{position:absolute;top:10px;display:inline-flex;align-items:center;width:auto;height:44px;min-height:44px;margin:0;padding:0 12px;border:1px solid #ffffff99;border-radius:23px;background:#ffffffed;backdrop-filter:blur(10px);color:var(--ink);font-size:13px;box-shadow:0 1px 5px #12132b1a}
+.frame>.save{right:10px}
+.report{left:10px}
+.frame>.save:disabled,.save:disabled{opacity:1;color:var(--blue);background:#ededff}
+.save:disabled .ic{fill:currentColor}
+.tools{display:grid;grid-template-columns:1fr 1.28fr;gap:8px;padding:9px 0 0}
+.tools button{min-width:0;margin:0;padding:10px 5px;min-height:46px}
+.love{color:var(--pink);border:1px solid #f7d8e4;background:#fff2f7}
+.love .ic{fill:currentColor}
+.secondary{gap:8px;margin:0 auto}
+.secondary button{display:inline-flex;border-radius:24px;min-width:108px;padding-inline:20px}
+.secondary .ic{color:var(--muted)}
+#history,#insights{max-width:760px;margin:16px auto;text-align:left;border:1px solid var(--line);border-radius:17px;background:white;padding:0 18px}
+#history summary,#insights summary{padding:14px 0;cursor:pointer}
+#past{padding-top:0}
+#past button.preview{display:block}
+#erase{margin:18px auto;display:flex;color:var(--muted);background:transparent;box-shadow:none;border-color:transparent;font-weight:550}
+#erase:hover,.remove:hover,.report:hover{color:#ac2c44;background:#fff2f3;border-color:#ffcdd3}
+#savedGrid .remove{color:var(--muted);background:#f6f6fb;border:0}
+#download{margin:0 auto 6px}
+dialog{max-height:94dvh;padding:24px;border-radius:24px;box-shadow:0 16px 70px #17163726}
+dialog::backdrop{background:#12132e8c;backdrop-filter:blur(6px)}
+.close{padding:8px;min-width:44px;border-radius:50%}
+#viewer .spread{padding-bottom:6px;z-index:1}
+#viewer .spread h2{flex:1}
+#viewer .close{padding:9px}
+#angles{width:min(728px,95vw);max-width:none;max-height:95dvh}
+#angles .spread{position:sticky;top:0;z-index:2;background:white;gap:10px;padding-bottom:12px}
+#angles .spread h2{flex:1;letter-spacing:-.04em}
+#angles .spread small{font-variant-numeric:tabular-nums}
+#angles progress{display:block}
+#viewStatus{margin:10px 0 14px;min-height:20px}
+.viewLayout{display:grid;align-items:start;grid-template-columns:1.28fr 1fr;gap:20px}
+.feature{position:relative;background:#f2f2f8;border-radius:18px;overflow:hidden}
+.feature img{height:min(47dvh,360px);object-fit:contain}
+#viewLabel{position:absolute;bottom:12px;left:12px;padding:7px 12px;background:#161728c9;color:white;font-size:13px;border-radius:22px}
+#variants{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+#variants button{position:relative;padding:0;overflow:hidden;border-radius:15px;height:min(calc((47dvh - 18px)/3),114px);min-height:82px;background:#eeeef6}
+#variants img{height:100%;object-fit:cover}
+#variants button:not(:disabled) span{position:absolute;bottom:0;left:0;right:0;color:white;background:linear-gradient(transparent,#10112bce);padding:24px 2px 10px;font-size:13px}
+#variants button:disabled{opacity:1;color:var(--muted);flex-direction:column;font-size:13px}
+#variants button[aria-pressed=true],#original[aria-pressed=true]{outline:3px solid var(--blue);outline-offset:1px}
+.viewActions{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:16px}
+.viewActions button{color:var(--blue)}
+#angles .note{margin:12px 0 0}
+@media(hover:hover){
+ button:not(:disabled):hover,.button:hover{box-shadow:0 4px 10px #24235d13;transform:translateY(-1px)}
+ .more:hover,.primary:hover,#download:hover{background:#2f33bc}
+ .pick:hover:not(:disabled){box-shadow:0 0 0 3px #5359ef}
+ .love:hover:not(:disabled){background:#ffe3ee;border-color:#efb6ce}
+}
+@media(max-height:740px){.frame>.save span{display:none}}
+@media(max-width:680px){
+ header{height:70px}header .row{gap:6px}
+ #help,#collection{padding:8px 12px}
+ #help span{display:none}
+ #help{min-width:44px}
+ #game{margin-top:20px}
+ #pair{gap:10px;margin:15px auto 12px}
+ .card{padding:5px;border-radius:20px}
+ .pick,.next{border-radius:15px}
+ .frame>.save,.report{width:44px;height:44px;min-height:44px;padding:0;top:6px}
+ .frame>.save{right:6px}.report{left:6px}
+ .frame>.save span,.report span{display:none}
+ .pick span{bottom:7px;left:7px;padding:6px 9px;font-size:12px}
+ .tools{padding-top:6px;gap:6px;grid-template-columns:1fr 1.24fr}
+ .tools button{font-size:13px;gap:5px;padding:8px 3px;border-radius:12px}
+ .tools .ic{width:17px;height:17px}
+ .viewLayout{grid-template-columns:1fr;gap:12px}
+ #variants{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+ #variants button{height:clamp(75px,12dvh,120px);min-height:0;border-radius:12px}
+ #variants button span,#variants button:not(:disabled) span{font-size:11px}
+ .feature img{height:min(32dvh,256px)}
+ #angles{padding:14px}
+ #angles h2{font-size:19px}
+ #viewStatus{font-size:13px;margin:8px 0 10px}
+ .viewActions button{font-size:13px;padding:8px 12px}
+ #galleryTitle{font-size:19px}
+}
+@media(max-width:500px){
+ .tools{grid-template-columns:1fr}
+ .tools button{min-height:44px;font-size:14px}
+ .tools .more{grid-row:1}
+ .tools .love{min-height:42px}
+ .next progress{width:84px}
+ #viewer .spread h2{font-size:15px}
+ #viewer .more{font-size:13px;padding:8px}
+}
 </style></head>
-<body><main>
-<header><div class="brand"><i class="mark"></i>Duet</div><div class="row"><small>AI portraits · Adults only</small><button id="collection">Gallery</button><button id="help" onclick="document.querySelector('dialog').showModal()">How it works</button></div></header>
+<body><svg aria-hidden="true" width="0" height="0" style="position:absolute"><defs>
+<symbol viewBox="0 0 24 24" id="i-bookmark"><path d="M6 4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17l-6-4-6 4Z"/></symbol>
+<symbol viewBox="0 0 24 24" id="i-gallery"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></symbol>
+<symbol viewBox="0 0 24 24" id="i-info"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 1 0 0 18M12 11v5m0-9v.4"/></symbol>
+<symbol viewBox="0 0 24 24" id="i-more"><path d="M8 3h12a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1ZM3 8v12a1 1 0 0 0 1 1h12M11 14l3-3 2 2 2-2 3 3M11 7h.2"/></symbol>
+<symbol viewBox="0 0 24 24" id="i-image"><path d="M3 5h18v14H3zM3 16l5-5 5 5 3-3 5 5M16 9h.1"/></symbol>
+<symbol viewBox="0 0 24 24" id="i-flag"><path d="M5 21V4C10 0 14 8 20 4v10c-6 4-10-4-15 0"/></symbol>
+<symbol viewBox="0 0 24 24" id="i-heart"><path d="M12 21 3.8 13A5.9 5.9 0 0 1 12 4.7 5.9 5.9 0 0 1 20.2 13Z"/></symbol>
+<symbol viewBox="0 0 24 24" id="i-right"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+<symbol viewBox="0 0 24 24" id="i-left"><path d="M20 12H4m7-7-7 7 7 7"/></symbol>
+<symbol viewBox="0 0 24 24" id="i-equal"><path d="M5 9h14M5 15h14"/></symbol>
+<symbol viewBox="0 0 24 24" id="i-neither"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 1 0 0 18M6 6l12 12"/></symbol>
+<symbol viewBox="0 0 24 24" id="i-close"><path d="M6 6l12 12M6 18 18 6"/></symbol>
+<symbol viewBox="0 0 24 24" id="i-restart"><path d="M3 5v6h6M3 11a9 9 0 1 1 2.5 7"/></symbol>
+<symbol viewBox="0 0 24 24" id="i-download"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></symbol>
+<symbol viewBox="0 0 24 24" id="i-trash"><path d="M3 6h18M9 6V3h6v3m-9 0 1 15h10l1-15M10 10v7m4-7v7"/></symbol>
+<symbol viewBox="0 0 24 24" id="i-check"><path d="M4 12l5 5L20 6"/></symbol>
+</defs></svg>
+<main>
+<header><div class="brand"><i class="mark"></i>Duet</div><div class="row"><small>AI portraits · Adults only</small><button id="collection"><svg class="ic" aria-hidden="true"><use href="#i-gallery"/></svg>Gallery <span class="qty" id="savedCount">0</span></button><button id="help" title="How it works" aria-label="How it works" onclick="document.querySelector('dialog').showModal()"><svg class="ic" aria-hidden="true"><use href="#i-info"/></svg><span>How it works</span></button></div></header>
 <dialog aria-labelledby="guide"><h2 id="guide">How Duet works</h2>
 <p>Choose between AI portraits by tapping, swiping, or using the left and right arrow keys. Love gives your choice four times the usual weight.</p>
 <p>Your first choice stays on the left. Pick the challenger on the right to replace your favourite, or choose Equal to keep it. The next comparison starts automatically.</p>
-<p>Use Bad render under a distorted portrait to replace it without voting. Your other choice stays in place.</p>
+<p>Use the flag on a distorted portrait to replace it without voting. Your other choice stays in place.</p>
 <p>New portraits use your votes. Equal brings scores closer. Neither discourages both sets of traits. Some portraits deliberately explore new looks. Save only adds to your gallery.</p>
+<p>See more generates six small AI variations. Allow extra time for the first download. Viewing, saving or closing never counts as a vote.</p>
 <p>Age is approximate. Images and choices stay on this server. Deleting your session also removes its saved favourites.</p>
-<form method="dialog"><button class="primary">Got it <b>✓</b></button></form></dialog>
+<form method="dialog"><button class="primary">Got it <svg class="ic" aria-hidden="true"><use href="#i-check"/></svg></button></form></dialog>
 <form id="setup">
 <div class="intro"><h1>Discover<br><em>your type.</em></h1><p>Choose between two portraits at a time. Duet learns what catches your eye.</p>
 <canvas id="art" width="1160" height="580" aria-hidden="true"></canvas></div>
@@ -152,13 +283,13 @@ canvas{position:absolute;right:-1%;top:0;width:35%;height:88px;margin:0}
 <label class="option"><input type="checkbox" name="moods" value="thoughtful">Thoughtful</label>
 <label class="option"><input type="checkbox" name="moods" value="relaxed">Relaxed</label>
 </div><p class="note">Pick any combination or leave blank for variety.</p></fieldset>
-<button class="primary" id="begin">Start comparing <b>→</b></button>
+<button class="primary" id="begin">Start comparing <svg class="ic" aria-hidden="true"><use href="#i-right"/></svg></button>
 <p class="note" id="modelNotice">First use downloads several GB of model files.</p></div></form>
 <section hidden id="game">
 <div id="count"></div>
 <h1 id="heading"></h1><p id="feedback" role="status"></p><p id="background"></p>
-<div id="compare"><div class="row" id="pair"></div><div class="row secondary" id="choices"><button onclick="vote('tie')">Equal</button><button id="neither" onclick="vote('neither')">Neither</button></div>
-<p class="note">Tap or swipe to choose. Love counts as four votes. Bad render replaces a portrait without voting.</p></div>
+<div id="compare"><div class="row" id="pair"></div><div class="row secondary" id="choices"><button onclick="vote('tie')"><svg class="ic" aria-hidden="true"><use href="#i-equal"/></svg>Equal</button><button id="neither" onclick="vote('neither')"><svg class="ic" aria-hidden="true"><use href="#i-neither"/></svg>Neither</button></div>
+<p class="note">Tap or swipe to choose. Love counts as four votes. The flag replaces a bad render without voting.</p></div>
 <details id="history" hidden><summary>Previous favourites</summary><div id="past"></div></details></section>
 <section hidden id="work" class="panel" aria-live="polite"><i class="mark"></i><h1 id="loading">Preparing portraits</h1>
 <p id="stage"></p><progress id="generation" aria-label="Portraits generated"></progress>
@@ -173,18 +304,33 @@ canvas{position:absolute;right:-1%;top:0;width:35%;height:88px;margin:0}
 <p id="prediction"></p><p id="winRates"></p>
 <p>Duet records predictions before you choose. Equal, Neither and undecided predictions are excluded from accuracy. Love counts once here. Small samples can be misleading.</p>
 </details>
-<button id="retry" hidden onclick="send({token:state.token,action:'retry'})">Retry generation</button>
-<p id="msg" role="alert"></p><button id="erase" hidden>Delete session & start over</button></main>
+<button id="retry" hidden onclick="send({token:state.token,action:'retry'})"><svg class="ic" aria-hidden="true"><use href="#i-restart"/></svg>Retry generation</button>
+<p id="msg" role="alert"></p><button id="erase" hidden><svg class="ic" aria-hidden="true"><use href="#i-restart"/></svg><span>Delete session &amp; start over</span></button></main>
 <dialog id="saved" aria-labelledby="galleryTitle">
-<div class="spread"><h2 id="galleryTitle">My gallery</h2><form method="dialog"><button>Close</button></form></div>
+<div class="spread"><h2 id="galleryTitle">My gallery</h2><form method="dialog"><button class="close" title="Close" aria-label="Close" autofocus><svg class="ic" aria-hidden="true"><use href="#i-close"/></svg></button></form></div>
 <p>Saved portraits stay here when you start over. Access is tied to this browser’s cookie.</p>
-<a id="download" href="/gallery.zip" download hidden>Download ZIP ↓</a>
+<a class="button" id="download" href="/gallery.zip" download hidden><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>Download ZIP</a>
 <p role="alert" id="galleryError"></p><div id="savedGrid"></div></dialog>
 <dialog id="viewer" aria-labelledby="viewerTitle">
-<div class="spread"><h2 id="viewerTitle">Portrait</h2><form method="dialog"><button autofocus>Close ×</button></form></div>
+<div class="spread"><h2 id="viewerTitle">Portrait</h2><button class="more" id="fromViewer"><svg class="ic" aria-hidden="true"><use href="#i-more"/></svg>See more</button><form method="dialog"><button class="close" title="Close" aria-label="Close" autofocus><svg class="ic" aria-hidden="true"><use href="#i-close"/></svg></button></form></div>
 <img id="enlarged" alt="">
 </dialog>
+<dialog id="angles" aria-labelledby="angleTitle">
+<div class="spread"><h2 id="angleTitle">More views</h2><small id="viewCount"></small><form method="dialog"><button class="close" title="Close" aria-label="Close" autofocus><svg class="ic" aria-hidden="true"><use href="#i-close"/></svg></button></form></div>
+<progress id="viewProgress" max="6" value="0" aria-label="Views ready"></progress>
+<p role="status" id="viewStatus"></p>
+<div class="viewLayout">
+<div class="feature"><img id="focusImage" alt=""><span id="viewLabel">Original</span></div>
+<div id="variants" aria-label="Angles and expressions"></div>
+</div>
+<div class="viewActions">
+<button id="original" aria-pressed="true" onclick="selectView(-1)"><svg class="ic" aria-hidden="true"><use href="#i-image"/></svg>Original</button>
+<button id="tryViews" hidden onclick="loadViews(viewing,'start')"><svg class="ic" aria-hidden="true"><use href="#i-restart"/></svg>Retry missing</button>
+</div>
+<p class="note">AI variations can differ from the original. Close to stop and keep finished views.</p>
+</dialog>
 <script>
+function icon(name){return `<svg class="ic" aria-hidden="true"><use href="#i-${name}"/></svg>`}
 const art=document.getElementById('art').getContext('2d')
 art.globalCompositeOperation='multiply'
 for(let side of [-1,1]){
@@ -200,20 +346,104 @@ for(let side of [-1,1]){
 const $=id=>document.getElementById(id)
 let state,busy=false,start
 const savedKeys=new Set()
+let viewing=null
 function preview(src,title){
  $('viewerTitle').textContent=title
  $('enlarged').alt=title
  $('enlarged').src=src
+ $('fromViewer').onclick=()=>openViews(src,src.startsWith('/gallery/'))
  $('viewer').showModal()
 }
 $('viewer').onclose=()=>$('enlarged').removeAttribute('src')
-$('viewer').onclick=e=>{
- if(e.target!==$('viewer'))return
- const r=e.target.getBoundingClientRect()
- if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)e.target.close()
+for(const id of ['viewer','angles']){
+ $(id).onclick=e=>{
+   if(e.target!==$(id))return
+   const r=e.target.getBoundingClientRect()
+   if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)e.target.close()
+ }
+}
+function selectView(i){
+ const v=viewing
+ v.selected=i
+ $('focusImage').src=i<0?v.src:v.images[i]
+ $('focusImage').alt=$('viewLabel').textContent=i<0?'Original':v.names[i]
+ $('original').setAttribute('aria-pressed',String(i<0))
+ Array.from($('variants').children).forEach((el,j)=>el.setAttribute('aria-pressed',String(j===i)))
+}
+function openViews(src,gallery=false){
+ const v=viewing={src,key:src.split('/').pop(),gallery,token:state?.token,images:{},names:[],selected:-1}
+ $('viewStatus').textContent='Preparing the reference portrait…'
+ $('viewCount').textContent=''
+ $('viewProgress').value=0
+ $('variants').replaceChildren()
+ $('tryViews').hidden=true
+ selectView(-1)
+ $('angles').showModal()
+ loadViews(v,'start')
+}
+function requestViews(v,action){
+ return fetch('/views/'+v.key,{method:'POST',headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({action,token:v.token,gallery:v.gallery,job:v.job,known:Object.keys(v.images).map(Number)})})
+}
+async function loadViews(v,action){
+ if(!v||viewing!==v)return
+ clearTimeout(v.timer)
+ $('tryViews').hidden=true
+ try{
+   const response=await requestViews(v,action)
+   const result=await response.json()
+   if(!response.ok)throw Error(response.status===404?'This portrait is no longer available.':result.detail)
+   v.job=result.job
+   v.running=result.running
+   if(viewing!==v){
+     if(v.running&&action==='start'&&(viewing?.key!==v.key||viewing?.gallery!==v.gallery))requestViews(v,'cancel').catch(()=>{})
+     return
+   }
+   $('viewStatus').textContent=result.stage
+   $('viewCount').textContent=result.ready.length+' / '+result.names.length
+   $('viewProgress').max=result.names.length
+   $('viewProgress').value=result.ready.length
+   if(!v.names.length){
+     v.names=result.names
+     v.names.forEach((name,i)=>{
+       const button=document.createElement('button')
+       button.disabled=true
+       button.setAttribute('aria-pressed','false')
+       button.innerHTML=icon('image')+'<span></span>'
+       button.querySelector('span').textContent=name
+       button.onclick=()=>selectView(i)
+       $('variants').append(button)
+     })
+   }
+   for(const [i,base64] of Object.entries(result.images)){
+      const button=$('variants').children[i]
+      v.images[i]='data:image/jpeg;base64,'+base64
+      const img=document.createElement('img')
+      img.alt=''
+      img.src=v.images[i]
+      button.querySelector('svg').replaceWith(img)
+      button.disabled=false
+   }
+   if(v.running)v.timer=setTimeout(()=>loadViews(v,'status'),950)
+   else $('tryViews').hidden=result.ready.length===v.names.length
+ }catch(e){
+   if(viewing===v){
+     $('viewStatus').textContent=e.message||'Unable to load views.'
+     $('tryViews').hidden=false
+   }
+ }
+}
+$('angles').onclose=()=>{
+ const v=viewing
+ viewing=null
+ clearTimeout(v?.timer)
+ if(v?.job&&v.running)requestViews(v,'cancel').catch(()=>{})
+ $('focusImage').removeAttribute('src')
+ $('variants').replaceChildren()
 }
 function saveButton(k){
- return `<button class="save" data-key="${k}" onclick="savePortrait(this)" ${savedKeys.has(k)?'disabled':''}>${savedKeys.has(k)?'✓ Saved':'Save'}</button>`
+ const ok=savedKeys.has(k)
+ return `<button class="save" data-key="${k}" onclick="savePortrait(this)" aria-label="${ok?'Saved':'Save to gallery'}" title="Save to gallery" ${ok?'disabled':''}>${icon('bookmark')}<span>${ok?'Saved':'Save'}</span></button>`
 }
 async function refreshGallery(){
  const response=await fetch('/gallery')
@@ -221,12 +451,13 @@ async function refreshGallery(){
  const keys=await response.json()
  savedKeys.clear()
  keys.forEach(k=>savedKeys.add(k))
- $('collection').textContent='Gallery · '+keys.length
+ $('savedCount').textContent=keys.length
  $('download').hidden=!keys.length
- $('savedGrid').innerHTML=keys.map(k=>`<div><button class="preview" onclick="preview('/gallery/${k}','Saved portrait')"><img loading="lazy" src="/gallery/${k}" alt="View saved portrait"></button><button onclick="removePortrait('${k}')">Remove</button></div>`).join('')||'<p>Use Save under a portrait to keep it here.</p>'
+ $('savedGrid').innerHTML=keys.map(k=>`<div><button class="preview" onclick="preview('/gallery/${k}','Saved portrait')"><img loading="lazy" src="/gallery/${k}" alt="View saved portrait"></button><button class="remove" onclick="removePortrait('${k}')"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>Remove</button></div>`).join('')||'<p>Use Save under a portrait to keep it here.</p>'
  document.querySelectorAll('.save').forEach(button=>{
    button.disabled=savedKeys.has(button.dataset.key)
-   button.textContent=button.disabled?'✓ Saved':'Save'
+   button.querySelector('span').textContent=button.disabled?'Saved':'Save'
+   button.setAttribute('aria-label',button.disabled?'Saved':'Save to gallery')
  })
 }
 const galleryReady=refreshGallery().catch(()=>{$('msg').textContent='Gallery unavailable. Reload to try again.'})
@@ -272,7 +503,7 @@ function progress(){
 async function send(data,poll=false){
  if(busy&&!poll)return
  if(!poll){busy=true;$('begin').disabled=true}
- if(data.action==='delete'){$('erase').disabled=true;$('erase').textContent='Deleting session…'}
+ if(data.action==='delete'){$('erase').disabled=true;$('erase').querySelector('span').textContent='Deleting session…'}
  clearTimeout(timer)
  const before=state
  if(!poll)$('msg').textContent=''
@@ -301,7 +532,7 @@ async function send(data,poll=false){
  }catch(e){$('msg').textContent=e.message;if(!state){$('work').hidden=true;$('setup').hidden=false}}
  finally{
    if(!poll){busy=false;$('begin').disabled=false}
-   if(data.action==='delete'){$('erase').disabled=false;$('erase').textContent='Delete session & start over'}
+   if(data.action==='delete'){$('erase').disabled=false;$('erase').querySelector('span').textContent='Delete session & start over'}
    if(state?.running&&!busy){
      clearTimeout(timer)
      timer=setTimeout(()=>send({token:state.token},true),850)
@@ -352,12 +583,22 @@ function render(){
  $('count').textContent=state.round+(state.round===1?' comparison':' comparisons')
  const portraits=state.waiting?[state.champion,null]:state.pair
  $('pair').innerHTML=portraits.map((k,i)=>{
-   if(!k)return `<div><div class="next" role="status">${state.failed?'Generation paused':'Preparing challenger…<progress aria-label="Preparing challenger"></progress>'}</div></div>`
+   if(!k)return `<div class="card"><div class="next" role="status">${state.failed?'Generation paused':'Preparing challenger…<progress aria-label="Preparing challenger"></progress>'}</div></div>`
    const side=i?'right':'left'
-   const label=duel?(i?'Challenger':'Favourite'):(i?'Choose →':'← Choose')
-   return `<div><button class="pick" ${state.waiting?'disabled':''} onclick="vote('${side}')"><img draggable="false" alt="${side} portrait" src="/image/${state.batch}/${k}"><span>${label}</span></button>
-   <button class="love" ${state.waiting?'disabled':''} aria-label="Love ${side} portrait, four times weight" onclick="vote('love_${side}')"><b>♥</b> Love</button>${saveButton(k)}
-   ${duel&&!i?'':`<button class="report" title="Replace without voting" aria-label="Bad render on the ${side}. Replace without voting" onclick="vote('bad_render','${k}')">Bad render</button>`}</div>`
+   const label=duel?(i?'Challenger':'Favourite'):'Choose'
+   const src=`/image/${state.batch}/${k}`
+   return `<div class="card"><div class="frame">
+    <button class="pick" ${state.waiting?'disabled':''} onclick="vote('${side}')" aria-label="Choose ${side} portrait">
+      <img draggable="false" alt="${side} portrait" src="${src}">
+      <span>${i?'':icon('left')}${label}${i?icon('right'):''}</span>
+    </button>
+    ${saveButton(k)}
+    ${duel&&!i?'':`<button class="report" title="Bad render · replace without voting" aria-label="Bad render on the ${side}. Replace without voting" onclick="vote('bad_render','${k}')">${icon('flag')}<span>Bad render</span></button>`}
+   </div>
+   <div class="tools">
+    <button class="love" ${state.waiting?'disabled':''} aria-label="Love ${side} portrait, four times weight" onclick="vote('love_${side}')">${icon('heart')}Love</button>
+    <button class="more" aria-label="See more of the ${side} portrait" onclick="openViews('${src}')">${icon('more')}See more</button>
+   </div></div>`
  }).join('')
 
 }
@@ -370,9 +611,16 @@ $('setup').onsubmit=e=>{
  const form=new FormData(e.target)
  send({...Object.fromEntries(form),moods:form.getAll('moods')})
 }
-$('pair').ontouchstart=e=>start=e.touches[0]
+$('pair').ontouchstart=e=>start=e.target.closest('.pick')?e.touches[0]:null
 $('pair').ontouchend=e=>{if(!start)return;const end=e.changedTouches[0],dx=end.clientX-start.clientX,dy=end.clientY-start.clientY;start=null;if(Math.abs(dx)>50&&Math.abs(dx)>Math.abs(dy)*1.3){e.preventDefault();vote(dx>0?'right':'left')}}
-document.onkeydown=e=>{if(['ArrowLeft','ArrowRight'].includes(e.key))vote(e.key==='ArrowLeft'?'left':'right')}
+document.onkeydown=e=>{
+ if(!['ArrowLeft','ArrowRight'].includes(e.key))return
+ if(viewing){
+   const loaded=[-1,...Object.keys(viewing.images).map(Number)]
+   const at=loaded.indexOf(viewing.selected)
+   selectView(loaded[(at+(e.key==='ArrowLeft'?-1:1)+loaded.length)%loaded.length])
+ }else vote(e.key==='ArrowLeft'?'left':'right')
+}
 $('erase').onclick=()=>{if(!busy&&confirm('Stop generation and delete this session, including its portraits and favourites? Saved gallery copies will remain.'))send({token:state.token,action:'delete'})}
 if(localStorage.duet){$('setup').hidden=true;$('work').hidden=false;send({token:localStorage.duet})}
 </script></body></html>

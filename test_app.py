@@ -18,6 +18,7 @@ if Path('fail').exists(): sys.exit(1)
 print('GENERATING')
 i=int(arg('--offset'))
 while True:
+    if (root/'.yield').exists(): break
     state=json.loads((root/'.learning').read_text())
     if i>=state['target']:
         if Path('exit').exists(): break
@@ -33,6 +34,20 @@ while True:
     if i==2:
         while Path('pause').exists(): time.sleep(.01)
 """
+
+FAKE_VIEWS="""
+import sys,time
+from pathlib import Path
+root=Path(sys.argv[1])
+assert (root/'source.jpg').exists()
+print('STATUS Loading views')
+for i in range(6):
+    f=root/f'{i}.jpg'
+    if f.exists(): continue
+    f.write_bytes(b'checked')
+    while Path('pause_views').exists(): time.sleep(.01)
+"""
+
 
 class Test(unittest.TestCase):
     def test_screen_class_index(self):
@@ -144,6 +159,7 @@ class Test(unittest.TestCase):
             try:
                 import app
                 Path('generate.py').write_text(FAKE)
+                Path('views.py').write_text(FAKE_VIEWS)
                 Path('pause').touch()
                 Path('data/legacy.jpg').touch()
                 with TestClient(app.app) as c:
@@ -219,6 +235,45 @@ class Test(unittest.TestCase):
                     check=wait_check(lambda x:not x['running'])
                     self.assertEqual(check['ready'],4)
                     self.assertEqual(len(list(folder.glob('*.json'))),6)
+                    # Generate extra views without a vote, cancel and resume partial results.
+                    endpoint='/views/'+held
+                    def view(action,**extra):
+                        response=c.post(endpoint,json=dict(token=check['token'],action=action,**extra))
+                        self.assertEqual(response.status_code,200,response.text)
+                        return response.json()
+                    def await_view(condition):
+                        for _ in range(150):
+                            response=view('status')
+                            if condition(response):
+                                return response
+                            time.sleep(.02)
+                        self.fail('view timeout')
+                    self.assertEqual(c.post(endpoint,json=dict(action='start',token='no')).status_code,404)
+                    self.assertEqual(c.post('/views/'+'a'*32,json=dict(token=check['token'],action='start')).status_code,404)
+                    Path('pause_views').touch()
+                    job=view('start')
+                    self.assertTrue(job['running'])
+                    partial=await_view(lambda v:len(v['ready'])==1)
+                    self.assertEqual(partial['ready'],[0])
+                    self.assertEqual(view('start')['job'],job['job'])
+                    self.assertFalse(view('status',known=[0])['images'])
+                    self.assertEqual(c.post(endpoint,json=dict(token=check['token'],action='cancel',job=job['job'])).status_code,204)
+                    self.assertFalse(view('status')['running'])
+                    Path('pause_views').unlink()
+                    resumed=view('start')
+                    self.assertNotEqual(job['job'],resumed['job'])
+                    finished=await_view(lambda v:not v['running'])
+                    self.assertEqual(len(finished['images']),6)
+                    self.assertEqual(view('start')['job'],resumed['job'])
+                    self.assertFalse(view('start')['running'])
+                    self.assertEqual(post(token=check['token'])['pair'],check['pair'])
+                    self.assertEqual(post(token=check['token'])['learning'],check['learning'])
+                    c.get('/gallery')
+                    self.assertEqual(c.post('/gallery/'+held,json=dict(token=check['token'])).status_code,204)
+                    self.assertEqual(len(view('start',gallery=True)['ready']),6)
+                    with TestClient(app.app) as stranger:
+                        stranger.get('/gallery')
+                        self.assertEqual(stranger.post(endpoint,json=dict(action='status',gallery=True)).status_code,404)
                     voted=post(**dict(report(check,0),action='left'))
                     self.assertEqual(voted['learning']['votes'],1)
                     self.assertEqual(voted['champion'],held)
@@ -232,6 +287,9 @@ class Test(unittest.TestCase):
                     app.save(check['token'],body)
                     self.assertEqual(post(token=check['token'])['champion'],held)
                     post(token=check['token'],action='delete')
+                    self.assertEqual(len(view('status',gallery=True)['ready']),6)
+                    self.assertEqual(c.delete('/gallery/'+held).status_code,204)
+                    self.assertFalse(list(Path('data/gallery_views').rglob('*.jpg')))
                     Path('pause').touch()
                     Path('moods').touch()
                     opts['moods']=['sweet','happy']
