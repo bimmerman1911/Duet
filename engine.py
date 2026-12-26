@@ -8,7 +8,7 @@ def weighted(history):
         for _ in range(4 if v.startswith('love_') else 1):
             yield a,b,v.removeprefix('love_')
 
-def rank(features, history, rng, preference=None, *, trait_scores=None, champion=None, forecasts=None):
+def rank(features, history, rng, preference=None, *, trait_scores=None, champion=None, forecasts=None, excluded=()):
     x = np.asarray(features, float)
     n = len(x)
     seen, wins, rejected, rows, targets = set(), set(), set(), [], []
@@ -43,7 +43,7 @@ def rank(features, history, rng, preference=None, *, trait_scores=None, champion
     if forecasts is not None:
         forecasts.extend(mean.tolist())
     best = sorted(wins-rejected,key=lambda i:-mean[i])
-    free = sorted(set(range(n))-seen)
+    free = sorted(set(range(n))-seen-set(excluded))
     if champion is not None:
         # A previous favourite also remains unavailable after being dethroned.
         free = [i for i in free if i not in (0,champion)]

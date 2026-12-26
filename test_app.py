@@ -86,12 +86,22 @@ class Test(unittest.TestCase):
         _,best=rank(np.eye(4),[(0,1,'left'),(2,3,'love_left')],np.random.default_rng())
         self.assertEqual(best[0],2)
 
+    def test_fuller_prompt(self):
+        from photography import settings
+        for gender in ('men','women'):
+            for fuller in (False,True):
+                text=settings(gender,fuller)['negative_prompt']
+                self.assertEqual(fuller,'skinny' in text)
+                self.assertIn('child, teenager, nudity',text)
+                self.assertIn('exposed breasts',text)
+
     def test_build_mix(self):
         from photography import BUILD_GROUPS,BUILDS,build_for,direction
         for seed in (1,42,99):
-            for start in range(0,30,3):
-                trio={build_for(seed,i) for i in range(start,start+3)}
-                self.assertTrue(all(trio.intersection(group) for group in BUILD_GROUPS))
+            for start in range(0,30,6):
+                six=[build_for(seed,i) for i in range(start,start+6)]
+                counts=[sum(b in group for b in six) for group in BUILD_GROUPS]
+                self.assertEqual(counts,[1,2,3])
             for start in (0,12):
                 self.assertCountEqual([build_for(seed,i) for i in range(start,start+12)],BUILDS)
             for gender in ('men','women'):
@@ -164,6 +174,49 @@ class Test(unittest.TestCase):
                         self.assertFalse((app.root/session['batch']).exists())
                         self.assertFalse(app.refine.busy())
                         self.assertEqual(c.post('/play',json={'token':session['token']}).status_code,404)
+                    # Skip during active generation, then again with a ready queue.
+                    check=post(**opts)
+                    def wait_check(predicate):
+                        for _ in range(150):
+                            response=post(token=check['token'])
+                            if predicate(response):
+                                return response
+                            time.sleep(.02)
+                        self.fail('timed out waiting for replacements')
+                    def report(r,side):
+                        return dict(token=r['token'],action='bad_render',batch=r['batch'],
+                                    round=r['round'],pair=r['pair'],key=r['pair'][side])
+                    check=wait_check(lambda x:x['pair'])
+                    first=check['pair']
+                    stale=report(check,0)
+                    skipped=post(**stale)
+                    self.assertTrue(skipped['waiting'])
+                    self.assertEqual(skipped['round'],0)
+                    self.assertEqual(skipped['learning'],check['learning'])
+                    folder=app.root/check['batch']
+                    plan=json.loads((folder/'.learning').read_text())
+                    self.assertEqual((plan['target'],plan['consumed']),(31,1))
+                    Path('pause').unlink()
+                    check=wait_check(lambda x:not x['running'])
+                    self.assertEqual(check['done'],30)
+                    self.assertNotIn(first[0],check['pair'])
+                    self.assertEqual(check['pair'][1],first[1])
+                    for action in ('bad_render','love_right'):
+                        self.assertEqual(c.post('/play',json=dict(stale,action=action)).status_code,409)
+                    held=check['pair'][0]
+                    check=post(**report(check,1))
+                    self.assertEqual(check['pair'][0],held)
+                    self.assertNotIn(first[1],check['pair'])
+                    self.assertEqual(check['learning']['votes'],0)
+                    self.assertEqual(post(token=check['token'])['pair'],check['pair'])
+                    check=wait_check(lambda x:not x['running'])
+                    self.assertEqual(check['done'],30)
+                    self.assertEqual(len(list(folder.glob('*.json'))),32)
+                    voted=post(**dict(report(check,0),action='left'))
+                    self.assertEqual(voted['learning']['votes'],1)
+                    self.assertEqual(voted['best'],[held])
+                    post(token=check['token'],action='delete')
+                    Path('pause').touch()
                     Path('moods').touch()
                     opts['moods']=['sweet','happy']
                     r=post(**opts)
@@ -223,11 +276,27 @@ class Test(unittest.TestCase):
                     challengers=set()
                     for i in range(12):
                         self.assertEqual(r['pair'][0],champ)
+                        if i==11:
+                            original=r
+                            self.assertEqual(c.post('/play',json=report(r,0)).status_code,400)
+                            before=json.loads(app.db.execute(
+                                'SELECT body FROM sessions WHERE token=?',(token,)).fetchone()[0])
+                            r=post(**report(r,1))
+                            self.assertTrue(r['waiting'])
+                            r=until(lambda x:not x['running'])
+                            after=json.loads(app.db.execute(
+                                'SELECT body FROM sessions WHERE token=?',(token,)).fetchone()[0])
+                            for field in ('history','learning','preference','champion'):
+                                self.assertEqual(before[field],after[field])
+                            self.assertEqual(r['round'],11)
+                            self.assertEqual(r['pair'][0],champ)
+                            self.assertNotEqual(original['pair'][1],r['pair'][1])
+                            self.assertEqual(r['done'],12)
                         challengers.add(r['pair'][1])
                         action='love_right' if i==3 else 'left'
                         if i==3:
                             champ=r['pair'][1]
-                        r=post(token=token,action=action,batch=r['batch'],round=i)
+                        r=post(token=token,action=action,batch=r['batch'],round=i,pair=r['pair'])
                         self.assertEqual(r['champion'],champ)
                     self.assertEqual(len(challengers),12)
                     self.assertEqual(r['learning']['votes'],13)

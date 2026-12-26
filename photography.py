@@ -48,9 +48,7 @@ MOODS = {
 # A shuffled mix for each 12 accepted portraits, including refinement batches.
 # These are art-direction choices, not estimates of population prevalence.
 BUILD_GROUPS = (
-    ('very skinny, narrow torso and thin arms',
-     'very thin, angular cheeks and slender neck',
-     'slim, narrow waist and lean arms',
+    ('slim, narrow waist and lean arms',
      'lean, small frame and thin shoulders'),
     ('average build, straight waist',
      'medium build, soft waistline',
@@ -59,18 +57,24 @@ BUILD_GROUPS = (
     ('fat, wide waist and large belly',
      'heavyset, thick arms and full cheeks',
      'very plus-size, broad waist and soft double chin',
-     'very fat, large round belly and thick upper arms'),
+     'very fat, large round belly and thick upper arms',
+     'large heavy build, broad midsection and thick arms',
+     'plus-size, soft full waist and round cheeks'),
 )
 BUILDS = sum(BUILD_GROUPS, ())
 
 def build_for(seed, slot):
-    # Cover all three size ranges early, even when the user stops mid-batch.
+    # Each six includes one slim, two midrange and three fuller builds.
+    # Shuffle each pair to avoid tying build to gender in Everyone mode.
     cycle, position = divmod(slot, len(BUILDS))
     rng = random.Random(f'build-{seed}-{cycle}')
-    groups = [rng.sample(group,len(group)) for group in BUILD_GROUPS]
+    slim,medium,full = [rng.sample(group,len(group)) for group in BUILD_GROUPS]
     mix = []
-    for trio in zip(*groups):
-        mix.extend(rng.sample(trio,len(trio)))
+    for item in slim:
+        others = [item,medium.pop(),medium.pop()]
+        rng.shuffle(others)
+        for other in others:
+            mix.extend(rng.sample([full.pop(),other],2))
     return mix[position]
 
 def direction(seed, index, gender, age, inherited=None, expression=None, slot=None):
@@ -108,9 +112,15 @@ def load_pipeline(device):
         pipe.scheduler.config,algorithm_type='dpmsolver++',use_karras_sigmas=True)
     return pipe
 
-def settings():
+def settings(gender=None, fuller=False):
+    avoid = ('child, teenager, nudity, bare chest, exposed breasts, cleavage, topless, '
+             'lingerie, swimwear, shirtless, suggestive pose, low neckline, ')
+    if gender:
+        avoid += 'woman, female portrait, ' if gender=='men' else 'man, male portrait, '
+    if fuller:
+        avoid += 'skinny, thin arms, tiny waist, '
     return dict(width=512, height=640, num_inference_steps=22, guidance_scale=5.5,
-                negative_prompt=('makeup, lipstick, eyeliner, mascara, false lashes, '
+                negative_prompt=avoid+('makeup, lipstick, eyeliner, mascara, false lashes, '
                                  'tight close-up, fashion model, glamour photography, studio lighting, '
                                  'airbrushed, beauty filter, plastic skin, CGI, cartoon, '
-                                 'blurry, group, watermark, child, teenager, nudity'))
+                                 'blurry, group, watermark'))

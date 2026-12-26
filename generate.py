@@ -26,6 +26,7 @@ def main():
     p=argparse.ArgumentParser()
     p.add_argument('--device',choices=['cpu','xpu'],default='xpu')
     p.add_argument('--count',type=int,default=2)
+    p.add_argument('--offset',type=int,default=0)
     p.add_argument('--gender',choices=['women','men','both'],default='both')
     p.add_argument('--age',type=int,default=35,choices=range(20,81))
     p.add_argument('--seed',type=int,default=42)
@@ -66,11 +67,25 @@ def main():
     with torch.inference_mode():
         labels=text_vectors(processor,encoder)
         previous=[torch.tensor(meta["features"])] if meta else []
-        i=0
-        # Keep the requested slot until it passes. Bound GPU work on bad batches.
-        for attempt in range(a.count*4):
-            if i==a.count:
-                break
+        if meta and a.offset:
+            for path in root.glob('*.json'):
+                if available(path):
+                    previous.append(torch.tensor(json.loads(path.read_text())['features']))
+        # Reuse the loaded pipeline when a bad render extends the current batch.
+        i=a.offset
+        target=i+a.count
+        attempt=-1
+        while True:
+            if i==target:
+                control=root/'.learning'
+                if not control.exists():
+                    break
+                target=json.loads(control.read_text()).get('target') or target
+                if i>=target:
+                    break
+            attempt+=1
+            if attempt >= 4*(target-a.offset):
+                raise SystemExit(f'Portrait screening limit reached: {i}/{target} saved')
             seed=a.seed+attempt
             rng=random.Random(seed)
             age=rng.randint(a.age,a.max_age or a.age)
@@ -88,9 +103,7 @@ def main():
                 traits.update({k:fields[j] for k,j in learning.FIELDS.items()})
             prompt=direction(a.seed,attempt,g,age,fields,slot=i)
             t=time.perf_counter()
-            options=settings()
-            options['negative_prompt'] += ', bare chest, exposed breasts, cleavage, topless, lingerie, swimwear, shirtless, suggestive pose, low neckline'
-            options['negative_prompt'] += ', woman, female portrait' if g=='men' else ', man, male portrait'
+            options=settings(g,fuller=traits['build']==learning.GROUPS[2])
             img=pipe(prompt,**options,
                      generator=torch.Generator(device='cpu').manual_seed(seed)).images[0]
             print(seed,round(time.perf_counter()-t,3),'seconds',flush=True)
@@ -120,7 +133,5 @@ def main():
             tmp.replace(root/(key+'.json'))
             i+=1
             print('READY',key,flush=True)
-        if i<a.count:
-            raise SystemExit(f'Portrait screening limit reached: {i}/{a.count} saved')
 if __name__=='__main__':
     main()

@@ -149,7 +149,7 @@ def scores(s,pool,forecasts=None):
     return rank([r['features'] for r in records],s['history'],rng,
                 preference=s.get('preference'),champion=s.get('champion'),
                 trait_scores=[learning.score(profile,r.get('traits',{})) for r in records],
-                forecasts=forecasts)
+                forecasts=forecasts,excluded=s.get('bad',[]))
 
 def promote(token,s):
     pending=s['pending']
@@ -175,7 +175,9 @@ def promote(token,s):
         shutil.copyfile(root/old/name,root/archive/name)
         shutil.copyfile(root/old/name,root/pending/name)
     s.setdefault('winners',[]).append(winner)
-    s.update(batch=s.pop('pending'),ids=[winner],champion=0,pair=[],history=[],total=12,
+    s.pop('held',None)
+    s.pop('queued',None)
+    s.update(batch=s.pop('pending'),ids=[winner],champion=0,pair=[],history=[],total=12,bad=[],
              preference=(pref/max(1,np.linalg.norm(pref))).tolist())
     save(token,s)
     clear(old)
@@ -278,10 +280,27 @@ async def play(d:dict):
     def traits(index):
         return pool[ids[index]].get('traits',{})
     voted=action in ('left','right','love_left','love_right','tie','neither')
-    if voted:
+    skipped=action=='bad_render'
+    bad=s.setdefault('bad',[])
+    if voted or skipped:
         if not s['pair'] or d.get('round')!=len(s['history']) or d.get('batch')!=s['batch']:
             raise HTTPException(409,'Refresh to resume.')
+        # Skips keep the same round number. Reject a vote for a superseded pair.
+        current=[ids[i] for i in s['pair']]
+        if (skipped or bad or 'pair' in d) and d.get('pair')!=current:
+            raise HTTPException(409,'The portraits have changed. Refresh to resume.')
         a,b=s['pair']
+    if skipped:
+        key=d.get('key')
+        if key not in current or (duels and key==ids[a]):
+            raise HTTPException(400,'Choose an active candidate.')
+        side=current.index(key)
+        bad.append(s['pair'][side])
+        if not duels:
+            s['held']=[1-side,s['pair'][1-side]]
+        s.pop('forecast',None)
+        s['pair']=[]
+    if voted:
         learning.observe(profile,traits(a),traits(b),action,s.pop('forecast',None),duels,
                          pool[ids[b]].get('strategy'))
         if duels and action in ('right','love_right'):
@@ -291,21 +310,43 @@ async def play(d:dict):
     forecasts=[]
     pair,best=scores(s,pool,forecasts)
     if not s['pair'] and pair:
+        if 'held' in s:
+            side,kept=s.pop('held')
+            replacement=next(i for i in pair if i!=kept)
+            pair=[replacement,kept] if side else [kept,replacement]
         s['pair']=pair
         a,b=pair
         if abs(forecasts[a]-forecasts[b])>1e-9:
             s['forecast']='left' if forecasts[a]>forecasts[b] else 'right'
         else:
             s.pop('forecast',None)
+    produced=len(ids)-int(duels)
+    done=produced-len(bad)
+    if (voted or skipped) and running:
+        consumed=len(s['history'])*(1 if duels else 2)+len(bad)
+        learning.publish(root/s['batch'],profile,consumed,traits(s['champion']) if duels else None,
+                         target=s['total']+len(bad))
+    # A report can arrive after the worker exited or during its final write.
+    # Top up only the missing slots, never retry a failed worker in a loop.
+    queued=False
+    needs_refill=s.pop('queued',False) or skipped or job.get('stage')=='Complete'
+    if bad and done<s['total'] and not running and needs_refill:
+        if refine.busy():
+            queued=True
+            s['queued']=True
+        else:
+            source=ids[s['champion']] if duels else None
+            refine.start(token,s['batch'],s,source,traits(s['champion']) if duels else None,
+                         offset=produced)
+            job=refine.jobs[token]
+            running=True
     save(token,s)
-    if voted and running:
-        consumed=len(s['history'])*(1 if duels else 2)
-        learning.publish(root/s['batch'],profile,consumed,traits(s['champion']) if duels else None)
-    done=len(ids)-int(duels)
-    failed=failed or (not running and done<s['total'])
-    count=s['total'] if running else done
-    return dict(token=token,batch=s['batch'],running=running,waiting=running and not s['pair'],
-                stage=job.get('stage','Complete'),done=done,target=s['total'],failed=failed,
+    active=running or queued
+    failed=failed or (not active and done<s['total'])
+    count=s['total'] if active else done
+    return dict(token=token,batch=s['batch'],running=active,waiting=active and not s['pair'],
+                stage='Waiting for generator' if queued else job.get('stage','Complete'),
+                done=done,target=s['total'],failed=failed,
                 learning=learning.summary(profile),
                 archive=s.get('archive'),winners=s.get('winners',[]),
                 champion=ids[s['champion']] if duels else None,

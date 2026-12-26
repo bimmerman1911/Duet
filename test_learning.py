@@ -121,7 +121,7 @@ class LearningTests(unittest.TestCase):
                 if len(calls)==1:
                     profile = {}
                     learning.observe(profile,self.a,self.b,'left')
-                    learning.publish(root,profile,2)
+                    learning.publish(root,profile,2,target=3)
                 result = MagicMock()
                 result.images[0].size = (512,640)
                 return result
@@ -135,11 +135,11 @@ class LearningTests(unittest.TestCase):
                  patch('builtins.print'):
                 load.return_value.to.return_value = pipeline
                 generate.main()
-                self.assertEqual(screen.return_value.accepts.call_count,2)
+                self.assertEqual(screen.return_value.accepts.call_count,3)
             records = sorted((json.loads(f.read_text()) for f in root.glob('*.json')),
                              key=lambda r:r['seed'])
-            self.assertEqual([r['learned_at'] for r in records],[0,1])
-            self.assertEqual([r['strategy'] for r in records],['explore','guided'])
+            self.assertEqual([r['learned_at'] for r in records],[0,1,1])
+            self.assertEqual([r['strategy'] for r in records],['explore','guided','guided'])
             self.assertEqual([r['prompt'] for r in records],calls)
 
     def test_simulation(self):

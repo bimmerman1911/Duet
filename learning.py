@@ -26,6 +26,8 @@ def legacy_traits(prompt):
         for hair in CHOICES['hair']:
             if colour+' '+hair in fields:
                 traits.update(colour=colour,hair=hair)
+    if ', very skinny,' in prompt or ', very thin,' in prompt:
+        traits['build'] = GROUPS[0]
     for group,options in zip(GROUPS,BUILD_GROUPS):
         if any(', '+item+', ' in prompt for item in options):
             traits['build'] = group
@@ -119,10 +121,10 @@ def summary(profile):
                 less=sorted(r for r in signals if r[0]<0)[:3])
 
 
-def publish(folder, profile, consumed, favourite=None):
+def publish(folder, profile, consumed, favourite=None, target=None):
     """Publish a consistent snapshot between GPU requests, never during inference."""
     tmp = folder/'.learning.tmp'
-    tmp.write_text(json.dumps(dict(profile=profile,consumed=consumed,favourite=favourite)))
+    tmp.write_text(json.dumps(dict(profile=profile,consumed=consumed,favourite=favourite,target=target)))
     tmp.replace(folder/'.learning')
 
 

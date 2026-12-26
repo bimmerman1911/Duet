@@ -19,6 +19,10 @@ One local server process and one generator at a time. No authentication or TLS. 
 
 Tap a portrait for a normal vote or use **♥ Love** to select it with four times the vote weight. This updates both the current ranking and the direction carried into the next generation. A strong vote is not a permanent lock.
 
+Use **Bad render** below a distorted image before voting. Duet keeps the other portrait on the same side and replaces the flagged one. In refinement only the challenger has this button. A skip leaves votes, learned traits, accuracy and the favourite unchanged. Duet draws from ready portraits when possible and generates an extra screened portrait to keep the round count intact. After generation has finished, a replacement may require reloading the models. Skipping does not delete copies saved to the gallery.
+
+Click a previous favourite or saved image to see it in Duet. Use **Close**, press Escape or tap outside the viewer to return.
+
 Once generation finishes, choose **Refine** on a top pick. That portrait becomes the defending favourite on the left. Compare it with 12 challengers in turn. Choosing the right portrait replaces the favourite. Left or Equal keeps it. All challengers are generated from scratch within the session age range and the selected portrait’s target gender. Check **Keep challenging my favourite** during refinement to start the next set automatically after the last choice. It defaults to off and applies to this page only. Each new set still has to load the models. CLIP cosine similarity of 0.96 or above against the starting favourite or another challenger in this batch triggers a retry. This is a visual heuristic, not identity verification. Choose Refine again to begin another generation.
 
 After two new portraits are ready, Duet archives the selected pick for the history gallery, discards the old batch and summarizes votes as a preference vector. A failed start retains the old batch. Delete session removes the current batch, archived favourites and session record. Files are in data/batches and sessions in data/local.sqlite. The standalone generate.py CLI writes to a separate library that the web app ignores.
@@ -42,7 +46,7 @@ Model terms and limitations apply separately. See https://huggingface.co/openai/
 
 ## Portrait quality
 
-All portraits use Realistic Vision V6 B1 at 512×640 with 22 steps. Look & mood is optional. Leave everything unchecked for the usual range of expressions. Multiple choices rotate across portraits and carry into refinement. Sexy uses subtle facial expressions while keeping the same clothing and safety checks. CLI example: python generate.py --mood happy --mood sweet
+All portraits use Realistic Vision V6 B1 at 512×640 with 22 steps. For each six regular slots Duet requests one slim, two midrange and three fuller builds. The fuller prompts also discourage a skinny appearance. These targets do not guarantee visible proportions. Look & mood is optional. Leave everything unchecked for the usual range of expressions. Multiple choices rotate across portraits and carry into refinement. Sexy uses subtle facial expressions while keeping the same clothing and safety checks. CLI example: python generate.py --mood happy --mood sweet
 
 Additional model sources and terms:
 - https://huggingface.co/SG161222/Realistic_Vision_V6.0_B1_noVAE
