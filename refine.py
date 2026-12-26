@@ -1,6 +1,7 @@
 """One generator at a time. Each batch owns a separate output directory."""
 import asyncio
 import hashlib
+import learning
 import os
 import secrets
 import sys
@@ -33,10 +34,14 @@ async def worker(job, args, env):
             await proc.wait()
         job['running'] = False
 
-def start(token, batch, s, source=None):
+def start(token, batch, s, source=None, traits=None):
     folder=ROOT/batch
     folder.mkdir(parents=True)
     (folder/'.owner').write_text(hashlib.sha256(token.encode()).hexdigest())
+    profile=s.get('learning',{})
+    if source and 'champion' in s and s['ids'][s['champion']]!=source:
+        profile=dict(profile,streak=0)
+    learning.publish(folder,profile,0,traits)
     env=dict(os.environ, DUET_OUTPUT=str(folder), DUET_INPUT=str(ROOT/s['batch']))
     args=['--seed',str(secrets.randbits(32)),'--device',os.getenv('DUET_DEVICE','xpu')]
     for mood in s.get('moods',[]):

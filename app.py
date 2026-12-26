@@ -14,6 +14,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 
 import refine
+import learning
 from safety import VERSION
 from engine import rank, weighted
 from portraits import available
@@ -124,7 +125,11 @@ def remove_session_files(token,s):
                     (root.parent/(key+ext)).unlink(missing_ok=True)
 
 def catalog(batch):
-    return {f.stem:json.loads(f.read_text()) for f in (root/batch).glob('*.json') if available(f)}
+    pool={f.stem:json.loads(f.read_text()) for f in (root/batch).glob('*.json') if available(f)}
+    for record in pool.values():
+        if 'traits' not in record:
+            record['traits']=learning.legacy_traits(record.get('prompt',''))
+    return pool
 
 @app.get('/')
 async def home():
@@ -136,21 +141,15 @@ async def image(batch:str,key:str):
         raise HTTPException(404)
     return FileResponse(root/batch/(key+'.jpg'),headers={'Cache-Control':'no-store'})
 
-def scores(s,pool):
+def scores(s,pool,forecasts=None):
     if not s['ids']:
         return [],[]
-    features=[pool[k]['features'] for k in s['ids']]
-    pair,best=rank(features,s['history'],rng,preference=s.get('preference'))
-    if 'champion' in s:
-        champ=s['champion']
-        used={0}
-        for a,b,_ in s['history']:
-            used.update((a,b))
-        free=[i for i in range(len(features)) if i not in used]
-        opponents=[i for i in pair if i in free] or free
-        pair=[champ,opponents[0]] if opponents else []
-        best=[champ]+[i for i in best if i!=champ]
-    return pair,best
+    records=[pool[k] for k in s['ids']]
+    profile=s.get('learning',{})
+    return rank([r['features'] for r in records],s['history'],rng,
+                preference=s.get('preference'),champion=s.get('champion'),
+                trait_scores=[learning.score(profile,r.get('traits',{})) for r in records],
+                forecasts=forecasts)
 
 def promote(token,s):
     pending=s['pending']
@@ -165,6 +164,9 @@ def promote(token,s):
         if v in ('left','right'):
             pref += (vectors[a]-vectors[b])*(1 if v=='left' else -1)
     winner=s.pop('selected')
+    s.pop('forecast',None)
+    if 'champion' not in s or winner!=s['ids'][s['champion']]:
+        s['learning']['streak']=0
     archive=s.setdefault('archive',secrets.token_hex(16))
     (root/archive).mkdir(exist_ok=True)
     (root/archive/'.owner').write_text(hashlib.sha256(token.encode()).hexdigest())
@@ -229,16 +231,25 @@ async def play(d:dict):
             db.execute('DELETE FROM sessions WHERE token=?',(token,))
         refine.jobs.pop(token,None)
         return {}
+    if 'learning' not in s:
+        # Resume the active batch without fabricating any historical forecasts.
+        s['learning']={}
+        if s['history']:
+            old=catalog(s['batch'])
+            for a,b,v in s['history']:
+                left,right=(old[s['ids'][i]]['traits'] for i in (a,b))
+                learning.observe(s['learning'],left,right,v,duel='champion' in s)
     if action=='refine':
         if refine.busy() or s.get('pending'):
             raise HTTPException(409,'Wait for the current batch to finish.')
         key=d.get('key')
-        _,best=scores(s,catalog(s['batch']))
+        active=catalog(s['batch'])
+        _,best=scores(s,active)
         if key not in [s['ids'][i] for i in best[:3]]:
             raise HTTPException(400,'Choose a current top pick.')
         s['selected']=key
         s['pending']=secrets.token_hex(16)
-        refine.start(token,s['pending'],s,key)
+        refine.start(token,s['pending'],s,key,active[key].get('traits',{}))
         save(token,s)
         refine.jobs[token]['task'].add_done_callback(lambda _: finish(token))
         job=refine.jobs[token]
@@ -262,23 +273,40 @@ async def play(d:dict):
     ids=s['ids']
     known=set(ids)
     ids.extend(sorted(set(pool)-known))
-    if action in ('left','right','love_left','love_right','tie','neither'):
+    profile=s['learning']
+    duels='champion' in s
+    def traits(index):
+        return pool[ids[index]].get('traits',{})
+    voted=action in ('left','right','love_left','love_right','tie','neither')
+    if voted:
         if not s['pair'] or d.get('round')!=len(s['history']) or d.get('batch')!=s['batch']:
             raise HTTPException(409,'Refresh to resume.')
-        if 'champion' in s and action in ('right','love_right'):
+        a,b=s['pair']
+        learning.observe(profile,traits(a),traits(b),action,s.pop('forecast',None),duels,
+                         pool[ids[b]].get('strategy'))
+        if duels and action in ('right','love_right'):
             s['champion']=s['pair'][1]
         s['history'].append([*s['pair'],action])
         s['pair']=[]
-    pair,best=scores(s,pool)
-    if not s['pair']:
+    forecasts=[]
+    pair,best=scores(s,pool,forecasts)
+    if not s['pair'] and pair:
         s['pair']=pair
+        a,b=pair
+        if abs(forecasts[a]-forecasts[b])>1e-9:
+            s['forecast']='left' if forecasts[a]>forecasts[b] else 'right'
+        else:
+            s.pop('forecast',None)
     save(token,s)
-    duels='champion' in s
+    if voted and running:
+        consumed=len(s['history'])*(1 if duels else 2)
+        learning.publish(root/s['batch'],profile,consumed,traits(s['champion']) if duels else None)
     done=len(ids)-int(duels)
     failed=failed or (not running and done<s['total'])
     count=s['total'] if running else done
     return dict(token=token,batch=s['batch'],running=running,waiting=running and not s['pair'],
                 stage=job.get('stage','Complete'),done=done,target=s['total'],failed=failed,
+                learning=learning.summary(profile),
                 archive=s.get('archive'),winners=s.get('winners',[]),
                 champion=ids[s['champion']] if duels else None,
                 round=len(s['history']),pair=[ids[i] for i in s['pair']],

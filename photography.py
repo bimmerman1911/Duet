@@ -89,8 +89,8 @@ def direction(seed, index, gender, age, inherited=None, expression=None, slot=No
         hair+=random.Random(seed+index).choice([', trimmed beard',', stubble',', clean shaven',''])
     return (f'Candid waist-up photo of one {age} year old adult {subject}, {build}, '
             f'fully clothed in a {clothes}, waist and both arms visible, '
-            f'{mood}, {scene}, bare face without makeup, natural skin, {detail}, '
-            f'{shape}, {skin}, {eyes}, {nose}, {color} {hair}, {pose}')
+            f'{mood}, {shape}, {eyes}, {nose}, {color} {hair}, {skin}, '
+            f'bare face without makeup, natural skin, {detail}, {scene}, {pose}')
 
 def load_pipeline(device):
     import torch

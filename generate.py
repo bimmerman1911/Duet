@@ -3,6 +3,7 @@ from safety import Screen, VERSION
 from portraits import available
 from photography import MOODS, direction, inherited_traits, load_pipeline, settings
 import os
+import learning
 import argparse, json, time, uuid
 from pathlib import Path
 
@@ -74,11 +75,18 @@ def main():
             rng=random.Random(seed)
             age=rng.randint(a.age,a.max_age or a.age)
             g=['women','men'][i%2] if a.gender=='both' else a.gender
-            traits=inherited_traits(meta.get('prompt',''),a.seed,i,a.streak) if meta else {}
             # Keep each requested mood through retries and alternate independently of gender.
             offset=i//(2*len(a.mood)) if a.mood and a.gender=='both' else 0
             mood=a.mood[(i+offset)%len(a.mood)] if a.mood else None
-            prompt=direction(a.seed,attempt,g,age,traits,mood,slot=i)
+            state=learning.snapshot(root,i,meta is not None)
+            traits,strategy=learning.plan(state,a.seed,attempt,i,mood)
+            fields={j:traits[k] for k,j in learning.FIELDS.items()}
+            if meta and not state.get('profile',{}).get('weights'):
+                # Keep the original CLI and pre-upgrade fallback.
+                inherited=inherited_traits(meta.get('prompt',''),a.seed,i,a.streak)
+                fields.update(inherited)
+                traits.update({k:fields[j] for k,j in learning.FIELDS.items()})
+            prompt=direction(a.seed,attempt,g,age,fields,slot=i)
             t=time.perf_counter()
             options=settings()
             options['negative_prompt'] += ', bare chest, exposed breasts, cleavage, topless, lingerie, swimwear, shirtless, suggestive pose, low neckline'
@@ -105,7 +113,8 @@ def main():
                 previous.append(vec.clone())
             key=uuid.uuid4().hex
             img.save(root/(key+'.jpg'),quality=94)
-            record=dict(screen=VERSION,id=key,quality='photo',mood=mood,prompt=prompt,age=age,gender=g,seed=seed,features=(vec/vec.norm()).tolist())
+            record=dict(screen=VERSION,id=key,traits=traits,strategy=strategy,
+                        learned_at=state.get('profile',{}).get('votes',0),quality='photo',mood=mood,prompt=prompt,age=age,gender=g,seed=seed,features=(vec/vec.norm()).tolist())
             tmp=root/(key+'.tmp')
             tmp.write_text(json.dumps(record))
             tmp.replace(root/(key+'.json'))

@@ -1,6 +1,6 @@
 """Finite-pool Bayesian preference search with a logistic Laplace approximation."""
 import numpy as np
-from scipy.special import expit
+from scipy.special import expit, ndtr
 from scipy.spatial.distance import cdist
 
 def weighted(history):
@@ -8,7 +8,7 @@ def weighted(history):
         for _ in range(4 if v.startswith('love_') else 1):
             yield a,b,v.removeprefix('love_')
 
-def rank(features, history, rng, preference=None):
+def rank(features, history, rng, preference=None, *, trait_scores=None, champion=None, forecasts=None):
     x = np.asarray(features, float)
     n = len(x)
     seen, wins, rejected, rows, targets = set(), set(), set(), [], []
@@ -38,8 +38,22 @@ def rank(features, history, rng, preference=None):
         cov = K - KD @ np.linalg.solve(A,KD.T)
     if preference is not None:
         mean += x @ np.asarray(preference)
+    if trait_scores is not None:
+        mean += np.asarray(trait_scores)
+    if forecasts is not None:
+        forecasts.extend(mean.tolist())
     best = sorted(wins-rejected,key=lambda i:-mean[i])
     free = sorted(set(range(n))-seen)
+    if champion is not None:
+        # A previous favourite also remains unavailable after being dethroned.
+        free = [i for i in free if i not in (0,champion)]
+        def improvement(i):
+            gap = mean[i]-mean[champion]
+            sd = np.sqrt(max(1e-10,cov[i,i]+cov[champion,champion]-2*cov[i,champion]))
+            z = gap/sd
+            return gap*ndtr(z) + sd*np.exp(-.5*z*z)/np.sqrt(2*np.pi)
+        pair = [champion,max(free,key=improvement)] if free else []
+        return pair, [champion]+[i for i in best if i!=champion]
     if len(free)<2:
         return [], best
     if len(history)<5 and preference is None:
