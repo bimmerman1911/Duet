@@ -258,7 +258,7 @@ dialog::backdrop{background:#12132e8c;backdrop-filter:blur(6px)}
 <p>Your first choice stays on the left. Pick the challenger on the right to replace your favourite, or choose Equal to keep it. The next comparison starts automatically.</p>
 <p>Use the flag on a distorted portrait to replace it without voting. Your other choice stays in place.</p>
 <p>New portraits use your votes. Equal brings scores closer. Neither discourages both sets of traits. Some portraits deliberately explore new looks. Save only adds to your gallery.</p>
-<p>See more generates six small AI variations. Allow extra time for the first download. Viewing, saving or closing never counts as a vote.</p>
+<p>See more uses the original face to create six small views with different angles and expressions. Allow extra time for the first download. Viewing, saving or closing never counts as a vote.</p>
 <p>Age is approximate. Images and choices stay on this server. Deleting your session also removes its saved favourites.</p>
 <form method="dialog"><button class="primary">Got it <svg class="ic" aria-hidden="true"><use href="#i-check"/></svg></button></form></dialog>
 <form id="setup">
@@ -327,7 +327,7 @@ dialog::backdrop{background:#12132e8c;backdrop-filter:blur(6px)}
 <button id="original" aria-pressed="true" onclick="selectView(-1)"><svg class="ic" aria-hidden="true"><use href="#i-image"/></svg>Original</button>
 <button id="tryViews" hidden onclick="loadViews(viewing,'start')"><svg class="ic" aria-hidden="true"><use href="#i-restart"/></svg>Retry missing</button>
 </div>
-<p class="note">AI variations can differ from the original. Close to stop and keep finished views.</p>
+<p class="note">LivePortrait estimates how the face moves. Details can vary. Close to stop and keep finished views.</p>
 </dialog>
 <script>
 function icon(name){return `<svg class="ic" aria-hidden="true"><use href="#i-${name}"/></svg>`}

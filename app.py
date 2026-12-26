@@ -75,7 +75,6 @@ async def alternate_views(key:str,d:dict,request:Request):
         scope=('gallery',owner,key)
         folder=gallery_cache(owner,key)/views.CACHE
         jpeg=row[0]
-        record={}
     else:
         token=str(d.get('token'))
         row=db.execute('SELECT body FROM sessions WHERE token=?',(token,)).fetchone()
@@ -86,7 +85,6 @@ async def alternate_views(key:str,d:dict,request:Request):
         scope=('session',token,key)
         folder=root/session['batch']/'views'/key/views.CACHE
         jpeg=source.with_suffix('.jpg').read_bytes()
-        record=json.loads(source.with_suffix('.json').read_text())
     job=refine.view_job
     same=job.get('scope')==scope
     if action=='cancel':
@@ -99,7 +97,6 @@ async def alternate_views(key:str,d:dict,request:Request):
             raise HTTPException(409,'Another portrait is loading. Try again shortly.')
         folder.mkdir(parents=True,exist_ok=True)
         (folder/'source.jpg').write_bytes(jpeg)
-        (folder/'source.json').write_text(json.dumps({k:record.get(k) for k in ('age','gender','traits')}))
         job=refine.start_views(folder,scope)
         same=True
     known=d.get('known',[])

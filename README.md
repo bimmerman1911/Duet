@@ -29,16 +29,15 @@ To limit memory and disk use, Duet periodically summarises older comparisons and
 
 ## See more
 
-After updating an existing installation, run this once from the Duet directory, then restart the server.
+Choose **See more** below a portrait or inside the viewer for a saved or previous favourite. [LivePortrait](https://github.com/KlingAIResearch/LivePortrait) makes six 256 × 256 headshots from the original face. It turns the head left and right, looks up, smiles, laughs and tries a serious expression. Tap a thumbnail or use the arrow keys to view a finished image. **Original** returns to the source. Closing the popup cancels remaining work and keeps finished views. **Retry missing** requests only the empty slots.
+
+Installations with the previous **See more** feature already have the dependencies. Older installations without OpenCV need this command once from the Duet directory.
 
     .venv/bin/python -m pip install 'opencv-python-headless>=4.12,<5'
-    bash start.sh
 
-Choose **See more** below a portrait or inside the viewer for a saved or previous favourite. Duet requests six small, fully clothed headshots from the original, covering a front view, smile, three-quarter angle, laugh, side view and serious expression. Tap a thumbnail or use the arrow keys to view a finished image. Original returns to the source. Closing the popup cancels remaining work and keeps finished views. Retry missing asks for just the empty slots.
+The first request downloads about 520 MB of [LivePortrait weights](https://huggingface.co/KlingTeam/LivePortrait/tree/main/liveportrait), plus any missing OpenCV and content screening models. Processing is local. The comparison worker finishes its current inference and yields the GPU. The view worker encodes the face once and applies each motion independently to the same features. Unsupported XPU operations can fall back to CPU. To run just the view worker on CPU, start Duet with `DUET_VIEWS_DEVICE=cpu bash start.sh`. Regular portraits stay at 512 × 640 and 22 steps. Normal generation resumes as needed. Viewing has no effect on votes, preferences or challengers.
 
-Extra views use 256 × 256 pixels and 14 steps. Regular portraits stay at 512 × 640 and 22 steps. The first run downloads several GB of additional model files. The comparison worker finishes its current inference and yields the GPU. The separate view worker computes the reference embedding once on the CPU and reuses it on the selected device. Normal generation resumes as needed. A view request does not cast a vote, update preferences or put alternate images into the challenger queue.
-
-The generator uses [IP-Adapter Plus Face for SD 1.5](https://huggingface.co/h94/IP-Adapter) with the existing Realistic Vision model. [YuNet](https://huggingface.co/opencv/face_detection_yunet) locates the face in the original and the variations. The reference crop is internal only. Each new view must pass the existing content screen and a local [SFace](https://huggingface.co/opencv/face_recognition_sface) similarity check. The worker allows up to three attempts per view and leaves a slot empty if none pass. Similarity is a heuristic. Features can shift, poses can repeat and matching can fail, particularly in profile or at small sizes.
+[YuNet](https://huggingface.co/opencv/face_detection_yunet) locates a single face. Each view must pass the content screen and a local [SFace](https://huggingface.co/opencv/face_recognition_sface) similarity check. The worker rejects near-duplicate frames and retries with smaller motions. After three failed attempts it leaves the slot empty. Similarity is a heuristic. Large turns, teeth and occlusions can be inaccurate, especially when the original face is small or already turned. The LivePortrait cache is separate from previous versions. See [model sources and license](liveportrait/SOURCES.md).
 
 Only portraits in the active session, its history or the current browser's gallery can be used as references. Session view caches live under the session directory. Saving a portrait also copies any views already completed to its gallery cache. Removing a gallery item removes its gallery views. ZIP export still contains the original saved portraits. The viewer does not add a face embedding to the stored portrait metadata.
 

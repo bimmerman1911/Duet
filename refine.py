@@ -99,8 +99,7 @@ async def view_worker(job,previous):
         if proc and proc.returncode is None:
             proc.kill()
             await proc.wait()
-        for name in ('source.jpg','source.json'):
-            (folder/name).unlink(missing_ok=True)
+        (folder/'source.jpg').unlink(missing_ok=True)
         for tmp in folder.glob('*.tmp'):
             tmp.unlink(missing_ok=True)
         job['running']=False

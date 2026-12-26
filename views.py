@@ -1,31 +1,22 @@
 """Generate optional, screened views of a Duet portrait in an isolated worker."""
-import json
 import os
 from pathlib import Path
-import secrets
 import sys
 
-from photography import load_pipeline, settings
+import numpy as np
+from PIL import Image
+
+from portrait_motion import Animator, POSES
 from safety import Screen, VERSION
 
-# Each slot is generated from the original to avoid accumulating identity drift.
-POSES = (
-    ('Front', 'front view, looking into the camera, neutral relaxed face'),
-    ('Smile', 'warm natural smile, smiling eyes, looking toward camera'),
-    ('Three-quarter', 'three-quarter view, head turned to the left, subtle smile'),
-    ('Laugh', 'candid joyful laughter, open smile, crinkled eyes'),
-    ('Side view', 'near profile view, head turned right, looking off frame'),
-    ('Serious', 'thoughtful serious expression, closed lips, looking slightly down'),
-)
-MODEL = 'h94/IP-Adapter'
-CACHE = 'angles-256-v1-' + VERSION
+CACHE = 'liveportrait-256-v1-' + VERSION
 
 
 def face_box(size, face):
-    """Square crop around the detected head, used only for conditioning."""
+    """Square crop around the detected head, with room for modest turns."""
     w,h=size
     x,y,fw,fh=face[:4]
-    side=min(w,h,round(1.48*max(fw,fh)))
+    side=min(w,h,round(1.95*max(fw,fh)))
     left=max(0,min(w-side,round(x+fw*.5-side*.5)))
     top=max(0,min(h-side,round(y+fh*.43-side*.5)))
     return left,top,left+side,top+side
@@ -41,7 +32,6 @@ class Faces:
         self.matcher=cv2.FaceRecognizerSF.create(match,'')
 
     def locate(self,image):
-        import numpy as np
         bgr=np.asarray(image.convert('RGB'))[:,:,::-1].copy()
         self.detector.setInputSize(image.size)
         _,faces=self.detector.detect(bgr)
@@ -60,79 +50,50 @@ def status(message):
     print('STATUS '+message,flush=True)
 
 
-def prepare(crop,device):
-    import torch
-    from transformers import CLIPVisionModelWithProjection, CLIPImageProcessor
-    status('Loading portrait model')
-    pipe=load_pipeline(device)
-    # Loading the adapter replaces attention processors. Do not enable attention
-    # slicing afterwards, since that would discard the adapter processors.
-    status('Loading face adapter · first use downloads model files')
-    pipe.load_ip_adapter(MODEL,subfolder='models',weight_name='ip-adapter-plus-face_sd15.safetensors',
-                         image_encoder_folder=None)
-    vision=CLIPVisionModelWithProjection.from_pretrained(
-        MODEL,subfolder='models/image_encoder',torch_dtype=torch.float32,use_safetensors=True).eval()
-    pipe.register_modules(image_encoder=vision,feature_extractor=CLIPImageProcessor())
-    status('Encoding the reference face')
-    embeds=pipe.prepare_ip_adapter_image_embeds(
-        ip_adapter_image=crop,ip_adapter_image_embeds=None,device='cpu',
-        num_images_per_prompt=1,do_classifier_free_guidance=True)
-    # Only the small embedding needs GPU memory. Never save a face vector to disk.
-    pipe.register_modules(image_encoder=None)
-    del vision
-    pipe.to(device)
-    return pipe,[t.to(device=device,dtype=pipe.unet.dtype) for t in embeds]
+def thumbnail(image):
+    return np.asarray(image.resize((64,64),Image.Resampling.BOX),dtype=np.float32)
 
 
-def prompt_for(record,pose):
-    gender={'women':'woman','men':'man'}.get(record.get('gender'),'person')
-    age=record.get('age')
-    age=f'{age} year old ' if isinstance(age,int) and 20<=age<=80 else ''
-    traits=record.get('traits') or {}
-    hair=' '.join(traits.get(k,'') for k in ('colour','hair')).strip()
-    return (f'Candid head and shoulders photograph of one {age}adult {gender}, {pose}, '
-            f'fully clothed, high collar sweater, {hair}, natural unretouched skin, '
-            'soft window light, everyday appearance, realistic eyes, quiet background')
-
-
-def render(folder,reference,record,faces,screen,draw):
-    """Publish a slot atomically only after both checks. Retry missing slots only."""
-    from math import isfinite
+def render(folder,reference,faces,screen,animator):
+    """Only publish screened, matched views. Resume incomplete sets in place."""
     seen=[]
+    for i in range(len(POSES)):
+        dest=folder/f'{i}.jpg'
+        if dest.exists():
+            with Image.open(dest) as cached:
+                seen.append(thumbnail(cached))
     for i,(name,pose) in enumerate(POSES):
         dest=folder/f'{i}.jpg'
         if dest.exists():
             continue
-        for attempt in range(3):
-            status(f'{name} · attempt {attempt+1} of 3')
-            img=draw(prompt_for(record,pose),attempt)
+        for attempt,strength in enumerate((1.,.75,.5),1):
+            status(f'{name} · {animator.device.upper()} · attempt {attempt} of 3')
+            img=animator.draw(pose,strength)
             if not screen.accepts(img):
                 continue
             candidate=faces.locate(img)
             if candidate is None:
                 continue
-            vector=candidate[1]
-            similarity=float(vector @ reference)
-            if not isfinite(similarity) or similarity<.36:
+            similarity=float(candidate[1] @ reference)
+            if not np.isfinite(similarity) or similarity<.36:
                 continue
-            if any(float(vector @ other)>.98 for other in seen):
+            # A very high identity match is desirable. Reject repeated images
+            # by their pixels instead of penalising the same face.
+            small=thumbnail(img)
+            if any(np.abs(small-other).mean()<1. for other in seen):
                 continue
             tmp=folder/f'{i}.tmp'
             img.save(tmp,format='JPEG',quality=94)
             tmp.replace(dest)
-            seen.append(vector)
+            seen.append(small)
             break
 
 
 def main(folder):
     import torch
-    from PIL import Image
     if not (folder/'source.jpg').exists():
         raise SystemExit('Missing Duet portrait')
-    record=json.loads((folder/'source.json').read_text())
-    device=os.getenv('DUET_DEVICE','xpu')
-    if device=='xpu' and not torch.xpu.is_available():
-        raise SystemExit('Intel XPU unavailable')
+    device=os.getenv('DUET_VIEWS_DEVICE') or os.getenv('DUET_DEVICE','xpu')
     status('Finding the face')
     faces=Faces()
     with Image.open(folder/'source.jpg') as image:
@@ -142,17 +103,10 @@ def main(folder):
         raise SystemExit(2)
     crop,reference=result
     with torch.inference_mode():
+        status('Loading content checks')
         screen=Screen()
-        pipe,embeds=prepare(crop,device)
-        options=settings(record.get('gender'))
-        options.update(width=256,height=256,num_inference_steps=14)
-        options['negative_prompt'] += ', duplicate face, double head, distorted eyes'
-        def draw(prompt,attempt):
-            pipe.set_ip_adapter_scale((.74,.84,.93)[attempt])
-            seed=secrets.randbits(32)
-            return pipe(prompt,ip_adapter_image_embeds=embeds,
-                        generator=torch.Generator(device='cpu').manual_seed(seed),**options).images[0]
-        render(folder,reference,record,faces,screen,draw)
+        animator=Animator(crop,device,status)
+        render(folder,reference,faces,screen,animator)
 
 
 if __name__=='__main__':
